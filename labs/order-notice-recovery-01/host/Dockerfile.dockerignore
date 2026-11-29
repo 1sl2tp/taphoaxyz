@@ -1,0 +1,17 @@
+**
+!labs/
+!labs/order-notice-recovery-01/
+!labs/order-notice-recovery-01/host/
+!labs/order-notice-recovery-01/host/package.json
+!labs/order-notice-recovery-01/host/package-lock.json
+!labs/order-notice-recovery-01/service-host.mjs
+!labs/order-notice-recovery-01/service-runner.mjs
+!labs/order-notice-recovery-01/service-transport.mjs
+!labs/order-notice-recovery-01/server-recovery-worker.mjs
+!labs/order-notice-recovery-01/server-portrait-renderer.mjs
+!src/
+!src/core/
+!src/core/delivery-recovery.mjs
+!src/core/order-notice-portrait-options.mjs
+!src/fixed-ui-invoice-templates.js
+!src/fixed-ui-portrait-order.js
