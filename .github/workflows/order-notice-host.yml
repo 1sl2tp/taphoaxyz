@@ -1,0 +1,37 @@
+name: ORDER-NOTICE independent host package
+on:
+  pull_request:
+    paths:
+      - 'labs/order-notice-recovery-01/**'
+      - '.github/workflows/order-notice-host.yml'
+permissions:
+  contents: read
+jobs:
+  host-package:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Resolve lock candidate without credentials
+        working-directory: labs/order-notice-recovery-01/host
+        run: |
+          if [ ! -f package-lock.json ]; then
+            npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+            echo 'HOST_LOCK_CANDIDATE_BEGIN'
+            cat package-lock.json
+            echo 'HOST_LOCK_CANDIDATE_END'
+          fi
+      - name: Build independent container
+        run: docker build -t order-notice-fixture -f labs/order-notice-recovery-01/host/Dockerfile .
+      - name: Verify disabled startup and package versions
+        run: |
+          set +e
+          docker run --rm --network none order-notice-fixture
+          status=$?
+          set -e
+          test "$status" = 1
+          docker run --rm --network none --entrypoint node order-notice-fixture --input-type=module -e "import { chromium } from 'playwright'; import {createClient} from '@supabase/supabase-js'; if(typeof createClient!=='function') process.exit(2);const browser=await chromium.launch({headless:true});const page=await browser.newPage();await page.setContent('<canvas width=528 height=50></canvas>');const png=await page.evaluate(()=>document.querySelector('canvas').toDataURL('image/png'));if(!png.startsWith('data:image/png;base64,'))process.exit(3);await browser.close();console.log('HOST_CONTAINER_OFFLINE_PNG_PASS')"
+      - name: Require committed lock before release
+        run: git ls-files --error-unmatch labs/order-notice-recovery-01/host/package-lock.json
