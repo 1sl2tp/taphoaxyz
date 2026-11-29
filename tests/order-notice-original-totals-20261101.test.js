@@ -3,11 +3,10 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {readFileSync} from 'node:fs';
 const bridge=readFileSync(new URL('../src/fixed-production-bridge.js',import.meta.url),'utf8');
-const start=bridge.indexOf('// SPEC-ORDER-NOTICE-ORIGINAL-NUMBERS-20261101:');
-const end=bridge.indexOf('async function attachOrderNoticePortrait(',start);
-assert.ok(start>=0&&end>start);
+assert.match(bridge,/import \{orderNoticePortraitOptions\} from '\.\/core\/order-notice-portrait-options\.mjs'/);
+const projection=readFileSync(new URL('../src/core/order-notice-portrait-options.mjs',import.meta.url),'utf8');
 const ctx=vm.createContext({Number,String,Math});
-vm.runInContext(bridge.slice(start,end)+'globalThis.calc=orderNoticeTotals;',ctx);
+vm.runInContext(projection.replace('export function orderNoticePortraitOptions','function orderNoticePortraitOptions')+'globalThis.calc=orderNoticeTotals;',ctx);
 const calc=ctx.calc;
 const items=[
  {qty:1.5,unit_price:1000.5},
@@ -32,8 +31,8 @@ test('valid authoritative totals take precedence; explicitly zero means zero',()
  assert.equal(calc({tongSL:0,tongTien:0},items).totalPrice,0);
 });
 test('portrait still preserves precise line amounts but rounds displayed grand total only',()=>{
- assert.match(bridge,/totalText:format\(qty\*price\)/);
- assert.match(bridge,/totalQty:totals\.totalQty/);
- assert.match(bridge,/totalPriceText:format\(Math\.sign\(totals\.totalPrice\)\*Math\.round\(Math\.abs\(totals\.totalPrice\)\)\)/);
- assert.doesNotMatch(bridge,/Number\(String\(x\.qtyText\)\.replace\(/);
+ assert.match(projection,/totalText:format\(qty\*price\)/);
+ assert.match(projection,/totalQty:totals\.totalQty/);
+ assert.match(projection,/totalPriceText:format\(Math\.sign\(totals\.totalPrice\)\*Math\.round\(Math\.abs\(totals\.totalPrice\)\)\)/);
+ assert.doesNotMatch(projection,/Number\(String\(x\.qtyText\)\.replace\(/);
 });
