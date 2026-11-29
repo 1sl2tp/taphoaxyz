@@ -1,5 +1,6 @@
 -- Only after recovery.test.sql and recovery.concurrent.test.sh in disposable DB.
 create role service_role;
+create table public.zalo_message_links(chat_message_id uuid,chat_account_id uuid,direction text,delivery_part text,state text,zalo_message_id text);
 \ir service-lease-candidate.sql
 -- Seed two original messages and register template in the SAME transaction.
 begin;
@@ -100,3 +101,27 @@ begin
  then raise exception 'business replay or duplicate media';end if;
  raise notice 'E3b service-only grants, immutable template, browser guard, stale lease, storage proof, opt-out, idempotent ACK, independent recipient PASS';
 end $$;
+
+-- Provider ACK must match the existing recipient and media part; text is not image ACK.
+insert into public.zalo_message_links values
+ ('00000000-0000-4000-8000-000000000037','00000000-0000-4000-8000-000000000003','outbound','text','sent','text-fixture'),
+ ('00000000-0000-4000-8000-000000000037','00000000-0000-4000-8000-000000000001','outbound','media','sent','wrong-peer');
+set role service_role;
+do $$ declare r jsonb;
+begin
+ r:=public.taphoa_notice_service_status('00000000-0000-4000-8000-000000000037');
+ if r->>'attachment'<>'attached' or r->>'provider'<>'pending_or_review' then raise exception 'false provider ACK';end if;
+ r:=public.taphoa_notice_service_status('00000000-0000-4000-8000-000000000038');
+ if r->>'target'<>'staff' or r->>'attachment'<>'pending_or_review' then raise exception 'staff status';end if;
+end $$;
+reset role;
+insert into public.zalo_message_links values
+ ('00000000-0000-4000-8000-000000000037','00000000-0000-4000-8000-000000000003','outbound','media','sent','media-fixture');
+set role service_role;
+do $$
+begin
+ if public.taphoa_notice_service_status('00000000-0000-4000-8000-000000000037')->>'provider'<>'sent'
+ or public.taphoa_notice_service_status('00000000-0000-4000-8000-000000000038')->>'provider'<>'pending_or_review' then raise exception 'provider recipient isolation';end if;
+ raise notice 'E3b independent provider ACK evidence PASS';
+end $$;
+reset role;
