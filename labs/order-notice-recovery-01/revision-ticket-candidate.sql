@@ -27,7 +27,7 @@ begin
  if not found then return jsonb_build_object('ok',false,'reason','command_missing_or_expired');end if;
  snap:=c.result->'order';
  if snap->>'id' is distinct from p_order::text or coalesce(snap->>'status','') not in ('done','delivered')
-  or not case when jsonb_typeof(snap->'items')='array' then jsonb_array_length(snap->'items') between 1 and 130 else false end
+  or not (case when jsonb_typeof(snap->'items')='array' then jsonb_array_length(snap->'items') between 1 and 130 else false end)
  then return jsonb_build_object('ok',false,'reason','snapshot_invalid');end if;
  -- Older committed revisions may finish their own original messages, but never
  -- after reversal or recipient change. Historical recovery is NOT this API.
