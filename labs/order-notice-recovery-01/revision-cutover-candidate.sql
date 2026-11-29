@@ -25,6 +25,10 @@ returns jsonb language plpgsql security invoker set search_path='' as $$
 declare q v21_private.taphoa_order_edit_quiet_queue; c public.taphoa_command_log; o public.taphoa_orders; snap jsonb; rev text;
 begin
  if p_order is null or p_day is null or p_command is null then raise exception 'quiet_input_invalid';end if;
+ -- Business order mutation acquires the order before updating its queue.
+ -- All new stage/dispatch owners follow order -> queue -> stage -> message.
+ select * into o from public.taphoa_orders where id=p_order for share;
+ if not found then return jsonb_build_object('ok',false,'reason','quiet_snapshot_unverified');end if;
  select * into q from v21_private.taphoa_order_edit_quiet_queue
  where order_id=p_order and dispatch_date_vn=p_day and status='pending' for update;
  if not found or q.client_id is distinct from 'taphoa:'||p_command||':order-edit'
@@ -33,8 +37,7 @@ begin
  where command_id=p_command and operation='save_order' and result->>'ok'='true' and created_at=q.updated_at;
  if not found then return jsonb_build_object('ok',false,'reason','quiet_snapshot_missing');end if;
  snap:=c.result->'order';
- select * into o from public.taphoa_orders where id=p_order for share;
- if not found or o.status<>'delivered' or o.updated_at is distinct from c.created_at
+ if o.status<>'delivered' or o.updated_at is distinct from c.created_at
  or o.customer_account_id is distinct from q.customer_account_id
  or snap->>'id' is distinct from p_order::text or snap->>'customer_id' is distinct from q.customer_account_id::text
  or coalesce(snap->>'status','') not in ('done','delivered')
