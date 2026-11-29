@@ -14,7 +14,7 @@ revoke all on v21_private.taphoa_notice_command_receipts from public,anon,authen
 create function v21_private.taphoa_notice_order_command(p_operation text,p_command uuid,p_template text,p_args jsonb)
 returns jsonb language plpgsql security definer set search_path='' as $$
 declare ctx jsonb:=public.taphoa_access_context(); actor uuid:=nullif(ctx->>'account_id','')::uuid;
- prior v21_private.taphoa_notice_command_receipts; fingerprint bytea; v_result jsonb; event_id uuid; n integer:=0;
+ prior v21_private.taphoa_notice_command_receipts; fingerprint bytea; v_result jsonb; event_id uuid; n integer:=0; owned jsonb:='[]'::jsonb;
 begin
  if auth.uid() is null or actor is null or ctx->>'taphoa_role' is distinct from 'admin'
  or not coalesce((ctx->>'allowed')::boolean,false)
@@ -53,9 +53,12 @@ begin
    ('taphoa:'||event_id||':order','taphoa:'||event_id||':deliver','taphoa:'||event_id||':order-edit','taphoa:'||event_id||':staff-order')
    and m.sender_account_id<>actor) then raise exception 'notice_actor_mismatch';end if;
   n:=v21_private.taphoa_notice_service_register(event_id,p_template);
+  select coalesce(jsonb_agg(jsonb_build_object('message_id',j.message_id,'target',case when m.client_id like '%:staff-order' then 'staff' else 'customer' end) order by m.client_id),'[]'::jsonb)
+  into owned from v21_private.taphoa_notice_service_jobs j join public.v21_messages m on m.id=j.message_id where j.command_id=event_id;
+  if jsonb_array_length(owned)<>n then raise exception 'notice_registration_mismatch';end if;
  end if;
  -- Business ACK and notice ACK remain distinct; zero jobs can be legitimate opt-out.
- v_result:=v_result||jsonb_build_object('service_notice_jobs',n,'service_notice_registered',n>0,'service_notice_event_id',event_id);
+ v_result:=v_result||jsonb_build_object('service_notice_jobs',n,'service_notice_registered',n>0,'service_notice_event_id',event_id,'service_notice_owners',owned);
  insert into v21_private.taphoa_notice_command_receipts values(p_command,actor,fingerprint,p_operation,p_template,v_result);
  return v_result;
 end $$;
