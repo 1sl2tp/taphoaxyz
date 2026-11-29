@@ -50,3 +50,4 @@ jobs:
       - run: node --test tests/order-notice-revision-e6.test.js
       - run: bash labs/order-notice-recovery-01/revision-ticket.concurrent.test.sh
       - run: node --test labs/order-notice-recovery-01/revision-notice-owner.test.mjs
+      - run: node --test labs/order-notice-recovery-01/approved-staff-print.test.mjs
