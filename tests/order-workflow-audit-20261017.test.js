@@ -4,6 +4,7 @@ import {readFileSync} from 'node:fs';
 
 const read=path=>readFileSync(path,'utf8');
 const bridge=read('src/fixed-production-bridge.js');
+const projection=read('src/core/order-notice-portrait-options.mjs');
 const share=read('src/fixed-ui-cart-share-v3.js');
 const portrait=read('src/fixed-ui-portrait-order.js');
 const business=read('src/core/business.js');
@@ -24,7 +25,8 @@ test('draft create/edit/delete stays silent; delivered order notifies only after
 });
 
 test('saved DT images are labeled draft in manual send, detail and cart',()=>{
-  assert.match(bridge,/isDraft:state==='pending',orderId:displayCode/);
+  assert.match(bridge,/import \{orderNoticePortraitOptions\} from '\.\/core\/order-notice-portrait-options\.mjs'/);
+  assert.match(projection,/isDraft:state==='pending',orderId:displayCode/);
   assert.match(share,/isDraft:\/\^DT\[0-9\]\+\$\/\.test\(orderCode\|\|meta\.orderId\)/);
   assert.match(share,/isDraft:meta\.isCreatingSaleDraft\|\|\/\^DT\[0-9\]\+\$\/\.test\(meta\.orderId\)/);
   assert.match(portrait,/const bannerTitle=isDraft\?'ĐƠN HÀNG TẠM':'HÓA ĐƠN BÁN HÀNG'/);
