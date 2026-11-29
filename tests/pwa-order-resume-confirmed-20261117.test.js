@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
+import {serviceOwnsNotice} from '../src/core/order-notice-command.mjs';
 
 // SPEC-PWA-ORDER-RESUME-20261117
 const bridge=readFileSync('src/fixed-production-bridge.js','utf8');
@@ -16,6 +17,7 @@ test('confirmed sale releases UI before slow refresh and PNG attach, without sec
   const media=new Promise(resolve=>{resolveMedia=resolve;});
   const calls=[],events=[];
   const ctx=vm.createContext({
+    serviceOwnsNotice,
     console:{warn:()=>{}},
     employeeAccess:false,publicAccess:false,
     captureProductionOwner:()=>({uid:'A'}),
@@ -54,6 +56,7 @@ test('slow or failed staff PNG never blocks selected customer PNG',async()=>{
   const staff=new Promise((_,reject)=>{rejectStaff=reject;});
   const calls=[];
   const ctx=vm.createContext({
+    serviceOwnsNotice,
     console:{warn:()=>{}},
     employeeAccess:false,publicAccess:false,
     captureProductionOwner:()=>({uid:'A'}),
@@ -81,6 +84,7 @@ test('slow or failed staff PNG never blocks selected customer PNG',async()=>{
 test('pending create/edit remains silent even when customer and staff IDs exist',async()=>{
   const calls=[];
   const ctx=vm.createContext({
+    serviceOwnsNotice,
     console:{warn:()=>{}},employeeAccess:false,publicAccess:false,
     captureProductionOwner:()=>({uid:'A'}),productionOwnerCurrent:()=>true,
     business:{saveOrder:async()=>({ok:true,staff_notice_command_id:'id',
@@ -98,6 +102,7 @@ test('pending create/edit remains silent even when customer and staff IDs exist'
 test('failed server write cannot unlock UI or initiate image upload',async()=>{
   const events=[],calls=[];
   const ctx=vm.createContext({
+    serviceOwnsNotice,
     console:{warn:()=>{}},employeeAccess:false,publicAccess:false,
     captureProductionOwner:()=>({uid:'A'}),productionOwnerCurrent:()=>true,
     business:{saveOrder:async()=>{calls.push('write');throw Error('write rejected');}},
