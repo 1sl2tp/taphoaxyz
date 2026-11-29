@@ -5,6 +5,7 @@ import vm from 'node:vm';
 
 const portrait=readFileSync('src/fixed-ui-portrait-order.js','utf8');
 const bridge=readFileSync('src/fixed-production-bridge.js','utf8');
+const finish=readFileSync('src/core/order-notice-finish.mjs','utf8');
 const share=readFileSync('src/fixed-ui-cart-share-v3.js','utf8');
 const shell=readFileSync('index.html','utf8');
 
@@ -68,7 +69,9 @@ test('too many saved-order lines fail instead of truncating bill or using wrong 
 test('verified notices attach on Web, PWA and WebView without multiplying messages',()=>{
   assert.match(bridge,/portrait\.renderCanvas\(portraitOptions,1\.2\)/);
   assert.match(bridge,/taphoa_order_notice_image_ticket/);
-  assert.match(bridge,/taphoa_order_notice_image_attach/);
+  assert.match(bridge,/return await finishOrderNoticeImage\(\{client,ticket,blob,width:pngWidth,height:pngHeight/);
+  assert.match(finish,/taphoa_order_notice_image_attach/);
+  assert.match(finish,/data.message_id!==ticket.message_id/);
   assert.match(bridge,/const pngWidth=canvas\.width/);
   assert.match(bridge,/const pngHeight=canvas\.height/);
   assert.match(bridge,/const blob=capture\?\.canvasToPngBlob/);
