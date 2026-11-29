@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
+import {serviceOwnsNotice} from '../src/core/order-notice-command.mjs';
 
 // SPEC-MUTATION-COMMIT-VS-REFRESH-20261030
 // Given the server has committed a mutation, when the subsequent domain read
@@ -41,6 +42,7 @@ function fixture({readFails=true,writeFails=false}={}){
  const auth={async login(){return {identity:{uid:'owner',role:'admin'}};},async getClient(){return client;}};
  const win={addEventListener(){},dispatchEvent(){}};
  const ctx={
+  serviceOwnsNotice,
   window:win,document:{hidden:false,addEventListener(){}},navigator:{onLine:true},
   console:{warn:(...args)=>warnings.push(args),error(){}},
   String,Number,Boolean,Object,Array,Map,Set,Date,JSON,Math,Promise,URL,
