@@ -14,6 +14,7 @@ function fixture(){
   async claim({message_id}){const r=rows.find(r=>r.message_id===message_id);if(!r||r.attached||r.lease?.until>clock)return {ok:false,reason:'active_or_complete'};
    r.lease={token:id(++seq),until:clock+20};
    return {ok:true,message_id:r.message_id,asset_id:r.asset_id,lease_token:r.lease.token,storage_key:'fixture/'+r.asset_id,mode:r.blob?'reuse_upload':'render_original',size_bytes:png.size,template_id:template,order:structuredClone(order)}},
+  async status({message_id}){const r=rows.find(r=>r.message_id===message_id);return {message_id,asset_id:fault==='wrong_chat_ack'?id(999):r.asset_id,chat_ack:r.attached&&r.blob?'committed':'pending_or_review'}},
   async download(p){return guard(p).blob},
   async upload(p,blob){const r=guard(p);assert.equal(r.blob,null);r.blob=blob;r.uploads++;if(fault==='stop_after_upload'&&r.target==='customer')stopped=true},
   async attach(p){const r=guard(p);assert.equal(r.blob.size,p.size_bytes);assert.equal(p.width_px,528);assert.equal(p.height_px,450);r.attaches++;r.attached=true;
@@ -42,3 +43,7 @@ test('missing explicit template fails closed before render or upload',async()=>{
  const h=fixture();h.setTemplate(null);assert.deepEqual((await h.make().wake(0)).map(r=>r.state),['template_or_snapshot_review','template_or_snapshot_review']);assert.equal(h.renders(),0);assert.ok(h.rows.every(r=>!r.blob));
 });
 test('no injected service transport is rejected; no fallback to admin session',()=>assert.throws(()=>createServerRecoveryWorker({renderPng:async()=>null}),/service_transport_required/));
+
+test('wrong CHAT asset ACK never reports success or duplicates attachments',async()=>{
+ const h=fixture();h.setFault('wrong_chat_ack');assert.deepEqual((await h.make().wake(0)).map(r=>r.state),['interrupted_or_review','interrupted_or_review']);h.expire();h.restart();assert.deepEqual(await h.make().wake(0),[]);assert.ok(h.rows.every(r=>r.attaches===1));
+});
