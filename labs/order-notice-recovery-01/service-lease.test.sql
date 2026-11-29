@@ -1,6 +1,5 @@
 -- Only after recovery.test.sql and recovery.concurrent.test.sh in disposable DB.
 create role service_role;
-create table public.zalo_message_links(chat_message_id uuid,chat_account_id uuid,direction text,delivery_part text,state text,zalo_message_id text);
 \ir service-lease-candidate.sql
 -- Seed two original messages and register template in the SAME transaction.
 begin;
@@ -102,26 +101,38 @@ begin
  raise notice 'E3b service-only grants, immutable template, browser guard, stale lease, storage proof, opt-out, idempotent ACK, independent recipient PASS';
 end $$;
 
--- Provider ACK must match the existing recipient and media part; text is not image ACK.
-insert into public.zalo_message_links values
- ('00000000-0000-4000-8000-000000000037','00000000-0000-4000-8000-000000000003','outbound','text','sent','text-fixture'),
- ('00000000-0000-4000-8000-000000000037','00000000-0000-4000-8000-000000000001','outbound','media','sent','wrong-peer');
+-- No forwarding tables exist in this fixture. CHAT commits independently.
 set role service_role;
 do $$ declare r jsonb;
 begin
  r:=public.taphoa_notice_service_status('00000000-0000-4000-8000-000000000037');
- if r->>'attachment'<>'attached' or r->>'provider'<>'pending_or_review' then raise exception 'false provider ACK';end if;
+ if r->>'chat_ack'<>'committed' or r->>'target'<>'customer' or r->>'asset_id' is null then raise exception 'customer CHAT ACK %',r;end if;
  r:=public.taphoa_notice_service_status('00000000-0000-4000-8000-000000000038');
- if r->>'target'<>'staff' or r->>'attachment'<>'pending_or_review' then raise exception 'staff status';end if;
+ if r->>'target'<>'staff' or r->>'chat_ack'<>'pending_or_review' then raise exception 'independent staff status %',r;end if;
 end $$;
 reset role;
-insert into public.zalo_message_links values
- ('00000000-0000-4000-8000-000000000037','00000000-0000-4000-8000-000000000003','outbound','media','sent','media-fixture');
+-- Missing object, revoked recipient and wrong dimensions cannot report success.
+begin;
+update storage.objects set archived_at=now() where name=(select storage_key from v21_private.taphoa_order_notice_image_uploads where message_id='00000000-0000-4000-8000-000000000037');
+set local role service_role;
+do $$ begin
+ if public.taphoa_notice_service_status('00000000-0000-4000-8000-000000000037')->>'chat_ack'<>'pending_or_review' then raise exception 'missing storage false ACK';end if;
+end $$;
+rollback;
+begin;
+update public.v21_media_assets set width_px=0 where message_id='00000000-0000-4000-8000-000000000037';
+set local role service_role;
+do $$ begin
+ if public.taphoa_notice_service_status('00000000-0000-4000-8000-000000000037')->>'chat_ack'<>'pending_or_review' then raise exception 'invalid media false ACK';end if;
+end $$;
+rollback;
 set role service_role;
-do $$
-begin
- if public.taphoa_notice_service_status('00000000-0000-4000-8000-000000000037')->>'provider'<>'sent'
- or public.taphoa_notice_service_status('00000000-0000-4000-8000-000000000038')->>'provider'<>'pending_or_review' then raise exception 'provider recipient isolation';end if;
- raise notice 'E3b independent provider ACK evidence PASS';
+do $$ begin
+ perform set_config('fixture.optin','no',true);
+ if public.taphoa_notice_service_status('00000000-0000-4000-8000-000000000037')->>'chat_ack'<>'pending_or_review' then raise exception 'revoked recipient false ACK';end if;
 end $$;
 reset role;
+do $$ begin
+ if to_regclass('public.zalo_message_links') is not null then raise exception 'unexpected external forwarding dependency';end if;
+ raise notice 'E3d CHAT-only ACK PASS: exact media and Storage, independent recipients, missing object, invalid dimensions, opt-out; no forwarding tables';
+end $$;
