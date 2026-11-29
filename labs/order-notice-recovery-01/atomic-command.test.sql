@@ -34,7 +34,7 @@ do $$
 declare c uuid:=gen_random_uuid(); r jsonb; args jsonb:='{"order":{"status":"delivered","convert":"true"}}';
 begin
  r:=public.taphoa_notice_order_command('save_order',c,'navy',args);
- if r->>'service_notice_jobs'<>'2' then raise exception 'register two %',r;end if;
+ if r->>'service_notice_jobs'<>'2' or jsonb_array_length(r->'service_notice_owners')<>2 or not (r->'service_notice_owners' @> '[{"target":"customer"},{"target":"staff"}]'::jsonb) then raise exception 'register two %',r;end if;
  if public.taphoa_notice_order_command('save_order',c,'navy',args)<>r then raise exception 'replay ACK';end if;
  begin
  perform public.taphoa_notice_order_command('save_order',c,'print',args);raise exception 'template changed';
@@ -42,7 +42,7 @@ begin
  r:=public.taphoa_notice_order_command('save_order',gen_random_uuid(),'print','{"order":{"status":"pending"}}');
  if r->>'service_notice_jobs'<>'0' then raise exception 'pending generated notices';end if;
  r:=public.taphoa_notice_order_command('save_order',gen_random_uuid(),'sage','{"order":{"status":"delivered","optout":"true"}}');
- if r->>'service_notice_jobs'<>'1' then raise exception 'optout staff independence';end if;
+ if r->>'service_notice_jobs'<>'1' or r->'service_notice_owners'->0->>'target'<>'staff' then raise exception 'optout staff independence';end if;
  r:=public.taphoa_notice_order_command('deliver_order',gen_random_uuid(),'minimal',jsonb_build_object('order_id',gen_random_uuid()));
  if r->>'service_notice_jobs'<>'2' then raise exception 'delivery jobs';end if;
  r:=public.taphoa_notice_order_command('split_pending_order',gen_random_uuid(),'print',jsonb_build_object('order_id',gen_random_uuid(),'selected_codes',jsonb_build_array('x'),'expected_items','[]'::jsonb,'target_status','delivered'));

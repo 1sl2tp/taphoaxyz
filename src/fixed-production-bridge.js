@@ -1,3 +1,4 @@
+import {serviceOwnsNotice} from './core/order-notice-command.mjs';
 import {finishOrderNoticeImage} from './core/order-notice-finish.mjs';
 import {orderNoticePortraitOptions} from './core/order-notice-portrait-options.mjs';
 import {createRecoveryWorker} from './core/delivery-recovery.mjs?v=delivery-ack-01';
@@ -9,7 +10,11 @@ import {createSnapshotStore} from './core/snapshot.js';
 import {CONFIG} from './core/config.js';
 
 const auth=createAuthService();
-const business=createApi({clientProvider:auth.getClient});
+const business=createApi({clientProvider:auth.getClient,noticePolicy:{
+  // Remains off until the independent service runtime and DB capability pass.
+  enabled:()=>CONFIG.orderNoticeServiceEnabled===true&&identity?.role==='admin'&&!publicAccess&&!employeeAccess,
+  selectedTemplate:()=>window.TAPHOA_INVOICE_TEMPLATES?.selected?.()
+}});
 const appState=createAppState();
 const snapshot=createSnapshotStore();
 
@@ -883,7 +888,8 @@ async function attachCommittedOrderNotices(result,staffCommandId){
   if(result?.ok!==true||!['done','delivered'].includes(status)
      ||!result.order||publicAccess||employeeAccess)return result;
   const tasks=[];
-  if(staffCommandId){
+  if(serviceOwnsNotice(result,'staff',staffCommandId))result.staff_image_pending=true;
+  else if(staffCommandId){
     tasks.push((async()=>{
       try{
         result.staff_image_attached=await attachOrderNoticePortrait(result.order,{
@@ -895,7 +901,8 @@ async function attachCommittedOrderNotices(result,staffCommandId){
       }
     })());
   }
-  tasks.push((async()=>{
+  if(serviceOwnsNotice(result,'customer',staffCommandId))result.image_pending=true;
+  else tasks.push((async()=>{
     try{
       result.image_attached=await attachOrderNoticePortrait(result.order)===true;
     }catch(error){

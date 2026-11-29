@@ -243,4 +243,44 @@ grant execute on function v21_private.taphoa_notice_service_status(uuid) to serv
 create function public.taphoa_notice_service_status(p_message uuid) returns jsonb language sql security invoker set search_path='' as $$select v21_private.taphoa_notice_service_status(p_message)$$;
 revoke all on function public.taphoa_notice_service_status(uuid) from public,anon,authenticated,service_role;
 grant execute on function public.taphoa_notice_service_status(uuid) to service_role;
+-- Reconciliation is a separate service-only read, including exhausted and
+-- changed jobs that the runnable queue intentionally excludes.
+create function v21_private.taphoa_notice_service_reconcile(p_limit integer)
+returns jsonb language plpgsql security definer set search_path='' as $$
+declare result jsonb;
+begin
+ perform v21_private.taphoa_notice_service_require();
+ with evidence as (
+ select j.message_id,j.created_at,j.attempts,j.lease_until,
+  v21_private.taphoa_notice_service_status(j.message_id) ack,
+  j.attached_at,
+  v21_private.taphoa_notice_service_snapshot(j.message_id) is not null eligible
+ from v21_private.taphoa_notice_service_jobs j
+ ), states as (
+ select message_id,created_at,attempts,lease_until,
+ case when ack->>'chat_ack'='committed' then 'committed'
+ when attached_at is not null then 'attachment_review'
+ when not eligible then 'snapshot_or_recipient_review'
+ when attempts>=8 and coalesce(lease_until,'-infinity'::timestamptz)<=clock_timestamp() then 'retry_exhausted'
+ when lease_until>clock_timestamp() then 'leased'
+ else 'pending' end state
+ from evidence
+ ), counts as (
+ select state,count(*) n from states group by state
+ )
+ select jsonb_build_object('counts',coalesce((select jsonb_object_agg(state,n) from counts),'{}'::jsonb),
+ 'review',coalesce((select jsonb_agg(to_jsonb(q)) from (
+ select message_id,state,attempts,created_at from states
+ where state in ('attachment_review','snapshot_or_recipient_review','retry_exhausted')
+ or (state in ('pending','leased') and created_at<clock_timestamp()-interval '5 minutes')
+ order by created_at,message_id limit least(greatest(coalesce(p_limit,20),1),50)
+ ) q),'[]'::jsonb)) into result;
+ return result;
+end $$;
+revoke all on function v21_private.taphoa_notice_service_reconcile(integer) from public,anon,authenticated,service_role;
+grant execute on function v21_private.taphoa_notice_service_reconcile(integer) to service_role;
+create function public.taphoa_notice_service_reconcile(p_limit integer default 20)
+returns jsonb language sql security invoker set search_path='' as $$select v21_private.taphoa_notice_service_reconcile(p_limit)$$;
+revoke all on function public.taphoa_notice_service_reconcile(integer) from public,anon,authenticated,service_role;
+grant execute on function public.taphoa_notice_service_reconcile(integer) to service_role;
 commit;
