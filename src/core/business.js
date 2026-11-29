@@ -23,7 +23,7 @@ function defaultIdFactory(){
   return `cmd-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 }
 
-export function createBusinessService({gateway,idFactory=defaultIdFactory}={}) {
+export function createBusinessService({gateway,idFactory=defaultIdFactory,noticeCommand=null}={}) {
   if(!gateway?.rpc)throw new Error('gateway.rpc is required');
   const commandId=()=>String(idFactory());
   return {
@@ -44,6 +44,7 @@ export function createBusinessService({gateway,idFactory=defaultIdFactory}={}) {
     }),
     saveOrder:async payload=>{
       const id=commandId();
+      if(noticeCommand){const result=await noticeCommand('save_order',id,{p_order:orderRpcPayload(payload)});return {...result,staff_notice_command_id:id};}
       const result=await gateway.rpc('taphoa_save_order',{p_order:orderRpcPayload(payload),p_command_id:id});
       return {...result,staff_notice_command_id:id};
     },
@@ -51,6 +52,10 @@ export function createBusinessService({gateway,idFactory=defaultIdFactory}={}) {
     // they could duplicate an order after a partial network failure.
     splitPendingOrder:async ({orderId,selectedCodes,expectedItems,targetStatus})=>{
       const command=commandId();
+      if(noticeCommand)return noticeCommand('split_pending_order',command,{
+        p_order_id:String(orderId||''),p_selected_codes:(selectedCodes||[]).map(String),
+        p_expected_items:orderRpcPayload({items:expectedItems}).items,p_target_status:targetStatus==='delivered'?'delivered':'pending'
+      });
       return gateway.rpc('taphoa_split_pending_order',{
         p_order_id:String(orderId||''),
         p_selected_codes:(selectedCodes||[]).map(String),
@@ -61,6 +66,7 @@ export function createBusinessService({gateway,idFactory=defaultIdFactory}={}) {
     },
     deliverOrder:async id=>{
       const command=commandId();
+      if(noticeCommand){const result=await noticeCommand('deliver_order',command,{p_order_id:String(id||'')});return {...result,staff_notice_command_id:command};}
       const result=await gateway.rpc('taphoa_deliver_order',{p_order_id:String(id||''),p_command_id:command});
       return {...result,staff_notice_command_id:command};
     },
