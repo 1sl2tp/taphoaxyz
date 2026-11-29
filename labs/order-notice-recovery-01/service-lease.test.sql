@@ -8,9 +8,9 @@ insert into public.taphoa_orders values('00000000-0000-4000-8000-000000000035','
 insert into public.taphoa_command_log
 select '00000000-0000-4000-8000-000000000036','save_order',jsonb_build_object('ok',true,'order',jsonb_build_object('id',id,'customer_id',customer_account_id,'status','done','displayCode','DG3','items',jsonb_build_array(jsonb_build_object('qty',1)))),updated_at from public.taphoa_orders where display_no=3;
 insert into public.v21_messages
-select '00000000-0000-4000-8000-000000000037'::uuid,'00000000-0000-4000-8000-000000000001'::uuid,'00000000-0000-4000-8000-000000000004'::uuid,'','taphoa:'||command_id||':order',created_at,null from public.taphoa_command_log where command_id='00000000-0000-4000-8000-000000000036'
+select '00000000-0000-4000-8000-000000000037'::uuid,'00000000-0000-4000-8000-000000000001'::uuid,'00000000-0000-4000-8000-000000000004'::uuid,'','taphoa:'||command_id||':order',created_at,null::timestamptz from public.taphoa_command_log where command_id='00000000-0000-4000-8000-000000000036'
 union all
-select '00000000-0000-4000-8000-000000000038'::uuid,'00000000-0000-4000-8000-000000000001'::uuid,'00000000-0000-4000-8000-000000000014'::uuid,'','taphoa:'||command_id||':staff-order',created_at,null from public.taphoa_command_log where command_id='00000000-0000-4000-8000-000000000036';
+select '00000000-0000-4000-8000-000000000038'::uuid,'00000000-0000-4000-8000-000000000001'::uuid,'00000000-0000-4000-8000-000000000014'::uuid,'','taphoa:'||command_id||':staff-order',created_at,null::timestamptz from public.taphoa_command_log where command_id='00000000-0000-4000-8000-000000000036';
 do $$
 begin
  if v21_private.taphoa_notice_service_register('00000000-0000-4000-8000-000000000036','sage')<>2 then raise exception 'two intent rows required';end if;
