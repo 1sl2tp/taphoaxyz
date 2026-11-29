@@ -14,7 +14,7 @@ revoke all on v21_private.taphoa_notice_command_receipts from public,anon,authen
 create function v21_private.taphoa_notice_order_command(p_operation text,p_command uuid,p_template text,p_args jsonb)
 returns jsonb language plpgsql security definer set search_path='' as $$
 declare ctx jsonb:=public.taphoa_access_context(); actor uuid:=nullif(ctx->>'account_id','')::uuid;
- prior v21_private.taphoa_notice_command_receipts; fingerprint bytea; result jsonb; event_id uuid; n integer:=0;
+ prior v21_private.taphoa_notice_command_receipts; fingerprint bytea; v_result jsonb; event_id uuid; n integer:=0;
 begin
  if auth.uid() is null or actor is null or ctx->>'taphoa_role' is distinct from 'admin'
  or not coalesce((ctx->>'allowed')::boolean,false)
@@ -36,18 +36,18 @@ begin
  if exists(select 1 from public.taphoa_command_log where command_id=p_command) then raise exception 'legacy_command_conflict';end if;
  case p_operation
  when 'save_order' then
-  result:=public.taphoa_save_order(p_args->'order',p_command);
+  v_result:=public.taphoa_save_order(p_args->'order',p_command);
  when 'deliver_order' then
-  result:=public.taphoa_deliver_order((p_args->>'order_id')::uuid,p_command);
+  v_result:=public.taphoa_deliver_order((p_args->>'order_id')::uuid,p_command);
  when 'split_pending_order' then
-  result:=public.taphoa_split_pending_order((p_args->>'order_id')::uuid,
+  v_result:=public.taphoa_split_pending_order((p_args->>'order_id')::uuid,
    array(select jsonb_array_elements_text(p_args->'selected_codes')),p_args->'expected_items',p_args->>'target_status',p_command);
  end case;
- if result->>'ok' is distinct from 'true' then raise exception 'business_commit_missing';end if;
- if not exists(select 1 from public.taphoa_command_log l where l.command_id=p_command and l.operation=p_operation and l.created_at=transaction_timestamp() and l.result=result)
+ if v_result->>'ok' is distinct from 'true' then raise exception 'business_commit_missing';end if;
+ if not exists(select 1 from public.taphoa_command_log l where l.command_id=p_command and l.operation=p_operation and l.created_at=transaction_timestamp() and l.result=v_result)
  then raise exception 'command_commit_missing';end if;
- if result->'order'->>'status' in ('done','delivered') then
-  event_id:=case when p_operation='split_pending_order' then (result->>'child_command_id')::uuid else p_command end;
+ if v_result->'order'->>'status' in ('done','delivered') then
+  event_id:=case when p_operation='split_pending_order' then (v_result->>'child_command_id')::uuid else p_command end;
   if event_id is null then raise exception 'notice_event_missing';end if;
   if exists(select 1 from public.v21_messages m where m.client_id in
    ('taphoa:'||event_id||':order','taphoa:'||event_id||':deliver','taphoa:'||event_id||':order-edit','taphoa:'||event_id||':staff-order')
@@ -55,9 +55,9 @@ begin
   n:=v21_private.taphoa_notice_service_register(event_id,p_template);
  end if;
  -- Business ACK and notice ACK remain distinct; zero jobs can be legitimate opt-out.
- result:=result||jsonb_build_object('service_notice_jobs',n,'service_notice_registered',n>0,'service_notice_event_id',event_id);
- insert into v21_private.taphoa_notice_command_receipts values(p_command,actor,fingerprint,p_operation,p_template,result);
- return result;
+ v_result:=v_result||jsonb_build_object('service_notice_jobs',n,'service_notice_registered',n>0,'service_notice_event_id',event_id);
+ insert into v21_private.taphoa_notice_command_receipts values(p_command,actor,fingerprint,p_operation,p_template,v_result);
+ return v_result;
 end $$;
 revoke all on function v21_private.taphoa_notice_order_command(text,uuid,text,jsonb) from public,anon,authenticated,service_role;
 grant execute on function v21_private.taphoa_notice_order_command(text,uuid,text,jsonb) to authenticated;
