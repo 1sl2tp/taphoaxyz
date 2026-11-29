@@ -202,4 +202,24 @@ create function public.taphoa_notice_service_storage(p_message uuid,p_asset uuid
 returns jsonb language sql security invoker set search_path='' as $$select v21_private.taphoa_notice_service_storage(p_message,p_asset,p_lease)$$;
 revoke all on function public.taphoa_notice_service_storage(uuid,uuid,uuid) from public,anon,authenticated,service_role;
 grant execute on function public.taphoa_notice_service_storage(uuid,uuid,uuid) to service_role;
+
+-- Read-only delivery evidence; never send or retry provider calls from here.
+create function v21_private.taphoa_notice_service_status(p_message uuid)
+returns jsonb language plpgsql security definer set search_path='' as $$
+declare result jsonb;
+begin
+ perform v21_private.taphoa_notice_service_require();
+ select jsonb_build_object('message_id',j.message_id,'target',case when m.client_id like '%:staff-order' then 'staff' else 'customer' end,
+ 'attachment',case when j.attached_at is not null and exists(select 1 from public.v21_media_assets a join v21_private.taphoa_order_notice_image_uploads t on t.asset_id=a.id and t.message_id=j.message_id where a.message_id=j.message_id and a.deleted_at is null and t.attached_at is not null) then 'attached' else 'pending_or_review' end,
+ 'provider',case when exists(select 1 from public.zalo_message_links z where z.chat_message_id=m.id and z.direction='outbound' and z.delivery_part='media' and z.state='sent' and z.zalo_message_id is not null and z.chat_account_id=case when c.member_a=m.sender_account_id then c.member_b else c.member_a end) then 'sent' else 'pending_or_review' end)
+ into result from v21_private.taphoa_notice_service_jobs j join public.v21_messages m on m.id=j.message_id
+ join public.v21_conversations c on c.id=m.conversation_id and m.sender_account_id in(c.member_a,c.member_b)
+ where j.message_id=p_message and m.deleted_at is null;
+ return coalesce(result,jsonb_build_object('message_id',p_message,'attachment','not_registered','provider','not_registered'));
+end $$;
+revoke all on function v21_private.taphoa_notice_service_status(uuid) from public,anon,authenticated,service_role;
+grant execute on function v21_private.taphoa_notice_service_status(uuid) to service_role;
+create function public.taphoa_notice_service_status(p_message uuid) returns jsonb language sql security invoker set search_path='' as $$select v21_private.taphoa_notice_service_status(p_message)$$;
+revoke all on function public.taphoa_notice_service_status(uuid) from public,anon,authenticated,service_role;
+grant execute on function public.taphoa_notice_service_status(uuid) to service_role;
 commit;
