@@ -136,3 +136,34 @@ do $$ begin
  if to_regclass('public.zalo_message_links') is not null then raise exception 'unexpected external forwarding dependency';end if;
  raise notice 'E3d CHAT-only ACK PASS: exact media and Storage, independent recipients, missing object, invalid dimensions, opt-out; no forwarding tables';
 end $$;
+
+-- E4: every intent is visible to reconciliation, even if no longer runnable.
+set role service_role;
+do $$ declare r jsonb;
+begin
+ r:=public.taphoa_notice_service_reconcile(20);
+ if r->'counts'->>'committed'<>'1' or r->'counts'->>'pending'<>'1' then raise exception 'reconcile independent targets %',r;end if;
+end $$;
+reset role;
+begin;
+update v21_private.taphoa_notice_service_jobs set attempts=8,lease_token=gen_random_uuid(),lease_until=clock_timestamp()-interval '1 second' where message_id='00000000-0000-4000-8000-000000000038';
+set local role service_role;
+do $$ declare r jsonb;
+begin
+ r:=public.taphoa_notice_service_reconcile(20);
+ if r->'counts'->>'retry_exhausted'<>'1' or jsonb_array_length(r->'review')<>1 or jsonb_array_length(public.taphoa_notice_service_list(5))<>0 then raise exception 'exhausted job silently lost %',r;end if;
+end $$;
+rollback;
+begin;
+update storage.objects set archived_at=now() where name=(select storage_key from v21_private.taphoa_order_notice_image_uploads where message_id='00000000-0000-4000-8000-000000000037');
+set local role service_role;
+do $$ declare r jsonb;
+begin
+ r:=public.taphoa_notice_service_reconcile(20);
+ if r->'counts'->>'attachment_review'<>'1' or jsonb_array_length(r->'review')<>1 then raise exception 'lost committed object invisible %',r;end if;
+end $$;
+rollback;
+do $$ begin
+ if has_function_privilege('authenticated','public.taphoa_notice_service_reconcile(integer)','execute') or has_function_privilege('anon','public.taphoa_notice_service_reconcile(integer)','execute') then raise exception 'reconciliation grants';end if;
+ raise notice 'E4 reconciliation PASS: independent ACK, exhausted attempts, vanished object, no browser grants';
+end $$;
