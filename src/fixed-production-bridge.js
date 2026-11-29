@@ -1294,7 +1294,10 @@ async function clearProductMedia(productCode){
 // Old deployments with no recovery RPC remain on legacy sends. No business replay.
 let orderRecovery=null;
 async function wakeOrderRecovery(messageId=null,orderId=null,approvedPrintTargets=null){
- if(!identity||identity.role!=='admin'||publicAccess||employeeAccess||navigator.onLine===false||document.hidden)return [];
+ if(!identity||identity.role!=='admin'||publicAccess||employeeAccess||navigator.onLine===false||document.hidden){
+  if(approvedPrintTargets!==null)throw Error('admin_session_required');
+  return [];
+ }
  const owner=captureProductionOwner();
  const client=await auth.getClient();
  if(!productionOwnerCurrent(owner))return [];
@@ -1327,7 +1330,7 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden)syncOnce()
 
 window.TAPHOA_PRODUCTION=Object.freeze({
   login,restore,openPublicLink,openEmployeeLink,logout,bootstrap,refresh,syncOnce,readSheet,debtLedger,debtCycles,orderCycles,ledgerToRows,
-  saveOrder,deliverOrder,splitPendingOrder,manualShareOrder,manualShareDebt,reverseOrder,deletePending,batchOrders,debtTransaction,repairRecentFinanceImages,recoverOrderNotice:messageId=>wakeOrderRecovery(messageId),recoverOrderNotices:orderId=>wakeOrderRecovery(null,orderId),recoverApprovedStaffPrint:targets=>wakeOrderRecovery(null,null,targets),createCustomer,stockCheckLinks,publicPinState,setPublicPin,employeeSnapshot,saveEmployeeQuantities,saveSharedQuantities,getEmployeeSnapshot,orderDetail,resolvePublicOrderLink,
+  saveOrder,deliverOrder,splitPendingOrder,manualShareOrder,manualShareDebt,reverseOrder,deletePending,batchOrders,debtTransaction,repairRecentFinanceImages,recoverOrderNotice:messageId=>wakeOrderRecovery(messageId),recoverOrderNotices:orderId=>wakeOrderRecovery(null,orderId),recoverApprovedStaffPrint:targets=>Array.isArray(targets)&&targets.length===2?wakeOrderRecovery(null,null,targets):Promise.reject(Error('two_exact_targets_required')),createCustomer,stockCheckLinks,publicPinState,setPublicPin,employeeSnapshot,saveEmployeeQuantities,saveSharedQuantities,getEmployeeSnapshot,orderDetail,resolvePublicOrderLink,
   productMediaCandidates,marketSearch,setProductMedia,setProductMediaCompare,setProductMediaOwnQc,clearProductMedia,
   customerSpecialPriceCount,customerSpecialPriceMatrix,
   backendOrderId,orderDisplayCode,
