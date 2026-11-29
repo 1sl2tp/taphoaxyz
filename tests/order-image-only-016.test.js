@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 const sql=readFileSync('supabase/migrations/20261115163000_order_notification_image_only_both_recipients.sql','utf8');
 const bridge=readFileSync('src/fixed-production-bridge.js','utf8');
+const finish=readFileSync('src/core/order-notice-finish.mjs','utf8');
 test('order images only: no automatic Chat/Zalo order text, other messages unaffected',()=>{
  assert.match(sql,/BEFORE INSERT ON public\.v21_messages/);
  assert.match(sql,/NEW\.body:='';/);
@@ -25,5 +26,6 @@ test('both recipients share canonical PNG renderer for delivered orders only',()
  assert(bridge.includes('result.image_attached=await attachOrderNoticePortrait(result.order)===true'));
  assert(bridge.includes('staff_image_attached=await attachOrderNoticePortrait(result.order'));
  assert(bridge.includes("staff?'taphoa_staff_order_image_ticket':'taphoa_order_notice_image_ticket'"));
- assert(bridge.includes("staff?'taphoa_staff_order_image_attach':'taphoa_order_notice_image_attach'"));
+ assert(bridge.includes('return await finishOrderNoticeImage({client,ticket,blob'));
+ assert(finish.includes("staff?'taphoa_staff_order_image_attach':'taphoa_order_notice_image_attach'"));
 });
