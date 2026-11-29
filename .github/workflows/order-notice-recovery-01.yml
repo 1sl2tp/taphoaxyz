@@ -43,3 +43,4 @@ jobs:
       - run: node --test labs/order-notice-recovery-01/server-portrait-renderer.test.mjs
       - run: node --test labs/order-notice-recovery-01/service-runner.test.mjs
       - run: node --test labs/order-notice-recovery-01/service-host.test.mjs
+      - run: node --test tests/order-notice-revision-e6.test.js
