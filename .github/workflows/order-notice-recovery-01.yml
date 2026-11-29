@@ -34,6 +34,7 @@ jobs:
 
       - run: bash labs/order-notice-recovery-01/recovery.concurrent.test.sh
       - run: psql -h localhost -U postgres -d recovery_fixture -v ON_ERROR_STOP=1 -f labs/order-notice-recovery-01/revision-ticket.test.sql
+      - run: psql -h localhost -U postgres -d recovery_fixture -v ON_ERROR_STOP=1 -f labs/order-notice-recovery-01/revision-cutover.test.sql
 
       - run: psql -h localhost -U postgres -d recovery_fixture -v ON_ERROR_STOP=1 -f labs/order-notice-recovery-01/service-lease.test.sql
       - run: bash labs/order-notice-recovery-01/service-lease.concurrent.test.sh
@@ -46,3 +47,4 @@ jobs:
       - run: node --test labs/order-notice-recovery-01/service-host.test.mjs
       - run: node --test tests/order-notice-revision-e6.test.js
       - run: bash labs/order-notice-recovery-01/revision-ticket.concurrent.test.sh
+      - run: node --test labs/order-notice-recovery-01/revision-notice-owner.test.mjs
