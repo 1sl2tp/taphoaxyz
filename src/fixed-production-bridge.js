@@ -1,3 +1,4 @@
+import {finishOrderNoticeImage} from './core/order-notice-finish.mjs';
 import {orderNoticePortraitOptions} from './core/order-notice-portrait-options.mjs';
 import {createRecoveryWorker} from './core/delivery-recovery.mjs?v=delivery-ack-01';
 import {createAuthService} from './core/auth.js';
@@ -740,24 +741,10 @@ async function attachOrderNoticePortrait(order,{manual=false,staffCommandId=null
         value?resolve(value):reject(Error('order_png_encode_failed')),'image/png'));
     if(!productionOwnerCurrent(noticeOwner))return false;
     if(blob.size<1||blob.size>15728640)throw Error('portrait_exceeds_media_limit');
-    const object=await client.storage.from('v21-media').upload(ticket.storage_key,blob,{
-      contentType:'image/png',upsert:false,cacheControl:'3600'
-    });
-    if(!productionOwnerCurrent(noticeOwner))return false;
-    if(object.error)throw object.error;
-    const attachArgs={
-      p_order_id:id,p_asset_id:ticket.asset_id,p_size_bytes:blob.size,
-      p_width_px:pngWidth,p_height_px:pngHeight
-    };
-    if(staff)attachArgs.p_command_id=staffCommandId;
-    const {data:attached,error:attachError}=await client.rpc(
-      staff?'taphoa_staff_order_image_attach':'taphoa_order_notice_image_attach',
-      attachArgs);
-    if(attachError)throw attachError;
-    if(!attached?.ok)throw Error('order_image_attach_failed');
-    return true;
+    return await finishOrderNoticeImage({client,ticket,blob,width:pngWidth,height:pngHeight,
+      orderId:id,staffCommandId:staff?staffCommandId:null,ownerCurrent:()=>productionOwnerCurrent(noticeOwner)});
   }catch(error){
-    // Existing text + customer order link remains available on image failure.
+    // The original image-only notice stays pending; never replay the order.
     console.warn('[taphoa] '+(staff?'staff':'customer')+' order notice image not attached:',String(error?.message||error));
     return false;
   }finally{
