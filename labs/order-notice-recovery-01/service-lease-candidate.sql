@@ -203,19 +203,40 @@ returns jsonb language sql security invoker set search_path='' as $$select v21_p
 revoke all on function public.taphoa_notice_service_storage(uuid,uuid,uuid) from public,anon,authenticated,service_role;
 grant execute on function public.taphoa_notice_service_storage(uuid,uuid,uuid) to service_role;
 
--- Read-only delivery evidence; never send or retry provider calls from here.
+-- CHAT is the completion boundary. Never consult external forwarding systems.
 create function v21_private.taphoa_notice_service_status(p_message uuid)
 returns jsonb language plpgsql security definer set search_path='' as $$
 declare result jsonb;
 begin
  perform v21_private.taphoa_notice_service_require();
- select jsonb_build_object('message_id',j.message_id,'target',case when m.client_id like '%:staff-order' then 'staff' else 'customer' end,
- 'attachment',case when j.attached_at is not null and exists(select 1 from public.v21_media_assets a join v21_private.taphoa_order_notice_image_uploads t on t.asset_id=a.id and t.message_id=j.message_id where a.message_id=j.message_id and a.deleted_at is null and t.attached_at is not null) then 'attached' else 'pending_or_review' end,
- 'provider',case when exists(select 1 from public.zalo_message_links z where z.chat_message_id=m.id and z.direction='outbound' and z.delivery_part='media' and z.state='sent' and z.zalo_message_id is not null and z.chat_account_id=case when c.member_a=m.sender_account_id then c.member_b else c.member_a end) then 'sent' else 'pending_or_review' end)
- into result from v21_private.taphoa_notice_service_jobs j join public.v21_messages m on m.id=j.message_id
+ select jsonb_build_object('message_id',j.message_id,'conversation_id',m.conversation_id,
+ 'target',case when m.client_id like '%:staff-order' then 'staff' else 'customer' end,
+ 'attachment',case when proof.asset_id is not null then 'attached' else 'pending_or_review' end,
+ 'asset_id',proof.asset_id,
+ 'chat_ack',case when proof.asset_id is not null then 'committed' else 'pending_or_review' end)
+ into result from v21_private.taphoa_notice_service_jobs j
+ join public.v21_messages m on m.id=j.message_id
+ join public.taphoa_command_log l on l.command_id=j.command_id
  join public.v21_conversations c on c.id=m.conversation_id and m.sender_account_id in(c.member_a,c.member_b)
+ left join lateral (
+  select a.id asset_id from v21_private.taphoa_order_notice_image_uploads t
+  join public.v21_media_assets a on a.id=t.asset_id and a.message_id=t.message_id
+  join storage.objects o on o.bucket_id='v21-media' and o.name=t.storage_key
+  where t.message_id=j.message_id and t.attached_at is not null and j.attached_at is not null
+  and t.conversation_id=m.conversation_id and t.sender_account_id=m.sender_account_id
+  and a.conversation_id=m.conversation_id and a.owner_account_id=m.sender_account_id
+  and a.deleted_at is null and a.kind='image' and a.mime_type='image/png' and a.storage_key=t.storage_key
+  and a.width_px between 1 and 20000 and a.height_px between 1 and 20000 and a.size_bytes between 24 and 15728640
+  and o.archived_at is null and not o.is_delete_marker and o.owner_id is null
+  and split_part(lower(coalesce(o.metadata->>'mimetype','')),';',1)='image/png'
+  and coalesce((o.metadata->>'size')::bigint,(o.metadata->>'contentLength')::bigint,0)=a.size_bytes
+  and v21_private.taphoa_recovery_order_recipient(m.sender_account_id,m.conversation_id,
+      (l.result->'order'->>'customer_id')::uuid,m.client_id)
+  and not exists(select 1 from public.v21_media_assets other where other.message_id=m.id and other.deleted_at is null and other.id<>a.id)
+  limit 1
+ ) proof on true
  where j.message_id=p_message and m.deleted_at is null;
- return coalesce(result,jsonb_build_object('message_id',p_message,'attachment','not_registered','provider','not_registered'));
+ return coalesce(result,jsonb_build_object('message_id',p_message,'attachment','not_registered','chat_ack','not_registered'));
 end $$;
 revoke all on function v21_private.taphoa_notice_service_status(uuid) from public,anon,authenticated,service_role;
 grant execute on function v21_private.taphoa_notice_service_status(uuid) to service_role;
