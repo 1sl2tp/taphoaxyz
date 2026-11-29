@@ -3,15 +3,19 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 const sql=readFileSync('supabase/migrations/20261115154000_staff_order_notice_png_original.sql','utf8');
 const client=readFileSync('src/fixed-production-bridge.js','utf8');
+const finish=readFileSync('src/core/order-notice-finish.mjs','utf8');
 const business=readFileSync('src/core/business.js','utf8');
 test('same-message staff PNG attaches after exact admin command',()=>{
  for(const field of ['taphoa_staff_order_image_ticket','taphoa_staff_order_image_attach','staff_notice_command_id'])
-  assert(client.includes(field)||business.includes(field),field);
+  assert(client.includes(field)||business.includes(field)||finish.includes(field),field);
  assert.match(business,/saveOrder:async payload=>\{[\s\S]*?staff_notice_command_id:id/);
  assert.match(business,/deliverOrder:async id=>\{[\s\S]*?staff_notice_command_id:command/);
  assert(client.includes('attachCommittedOrderNotices(result,result.staff_notice_command_id)'));
  assert(client.includes("staff?'taphoa_staff_order_image_ticket':'taphoa_order_notice_image_ticket'"));
- assert(client.includes("staff?'taphoa_staff_order_image_attach':'taphoa_order_notice_image_attach'"));
+ assert(client.includes('return await finishOrderNoticeImage({client,ticket,blob'));
+ assert(finish.includes("staff?'taphoa_staff_order_image_attach':'taphoa_order_notice_image_attach'"));
+ assert(finish.includes('args.p_command_id=staffCommandId'));
+ assert(finish.includes('data.message_id!==ticket.message_id'));
  assert(client.includes('result.image_attached=await attachOrderNoticePortrait(result.order)===true;'));
  assert(client.includes('window.TAPHOA_ORDER_PORTRAIT'));
  assert(client.includes('productionOwnerCurrent(noticeOwner)'));

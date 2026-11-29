@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {readFileSync} from 'node:fs';
 const src=readFileSync(new URL('../src/fixed-production-bridge.js',import.meta.url),'utf8');
+const finish=readFileSync(new URL('../src/core/order-notice-finish.mjs',import.meta.url),'utf8');
 const from=src.indexOf('const orderImageUploadsInFlight=new Set();');
 const until=src.indexOf('// SPEC-TAPHOA-MANUAL-DEBT-PNG-20261104',from);
 assert.ok(from>=0&&until>from);
@@ -42,5 +43,9 @@ test('finance notice has the same owner checks before media and attach RPC',()=>
 test('old order notices check owner before both storage upload and image attachment',()=>{
  assert.match(slice,/SPEC-MEDIA-UPLOAD-SESSION-20261101/);
  assert.match(slice,/if\(!productionOwnerCurrent\(noticeOwner\)\)return false;\s*if\(blob\.size/);
- assert.match(slice,/if\(!productionOwnerCurrent\(noticeOwner\)\)return false;\s*if\(object\.error\)/);
+ assert.match(slice,/finishOrderNoticeImage\(\{client,ticket,blob,width:pngWidth,height:pngHeight,\s*orderId:id,staffCommandId:staff\?staffCommandId:null,ownerCurrent:\(\)=>productionOwnerCurrent\(noticeOwner\)\}/);
+ assert.match(finish,/const guard=\(\)=>\{if\(!ownerCurrent\(\)\)throw Error\('session_changed'\)\}/);
+ assert.match(finish,/guard\(\);\s*const bucket=client.storage.from\('v21-media'\)/);
+ assert.match(finish,/for\(let attempt=0;attempt<2;attempt\+\+\)\{\s*guard\(\);/);
+ assert.match(finish,/catch\(e\)\{uploadError=e\}\s*guard\(\);/);
 });

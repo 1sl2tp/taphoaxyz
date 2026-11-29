@@ -8,7 +8,7 @@ permissions:
   contents: read
 jobs:
   recovery-fixture:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     services:
       postgres:
         image: postgres:16
@@ -33,3 +33,11 @@ jobs:
       - run: node --test labs/order-notice-recovery-01/recovery-worker.test.mjs
 
       - run: bash labs/order-notice-recovery-01/recovery.concurrent.test.sh
+
+      - run: psql -h localhost -U postgres -d recovery_fixture -v ON_ERROR_STOP=1 -f labs/order-notice-recovery-01/service-lease.test.sql
+      - run: bash labs/order-notice-recovery-01/service-lease.concurrent.test.sh
+      - run: psql -h localhost -U postgres -d recovery_fixture -v ON_ERROR_STOP=1 -f labs/order-notice-recovery-01/atomic-command.test.sql
+      - run: node --test labs/order-notice-recovery-01/server-recovery-worker.test.mjs
+      - run: npm install --no-save --package-lock=false playwright@1.56.1
+      - run: npx playwright install --with-deps chromium
+      - run: node --test labs/order-notice-recovery-01/server-portrait-renderer.test.mjs
