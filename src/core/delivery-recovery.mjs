@@ -1,3 +1,4 @@
+import {recoverApprovedStaffPrint} from './approved-staff-print.mjs';
 // Candidate recovery worker: use existing authenticated client and canonical renderer.
 // No business mutation, no implicit resend, no persistent customer payload.
 export function createRecoveryWorker({client,ownerCurrent,renderOriginal,online=()=>true,visible=()=>true,report=()=>{}}){
@@ -63,5 +64,11 @@ export function createRecoveryWorker({client,ownerCurrent,renderOriginal,online=
   })().finally(()=>{running=null});
   return running;
  }
- return {wake,recoverOne,recoverOrder};
+ // Same mutex as foreground automatic recovery. Explicit, never scheduled.
+ function recoverApprovedPrint(targets){
+  if(running||!ready())return Promise.reject(Error('recovery_busy_or_offline'));
+  running=recoverApprovedStaffPrint({client,targets,ownerCurrent:ready,renderOriginal}).finally(()=>{running=null});
+  return running;
+ }
+ return {wake,recoverOne,recoverOrder,recoverApprovedPrint};
 }

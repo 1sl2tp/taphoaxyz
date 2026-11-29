@@ -1293,24 +1293,29 @@ async function clearProductMedia(productCode){
 // Existing Admin session only. Server-side message list is the durable queue.
 // Old deployments with no recovery RPC remain on legacy sends. No business replay.
 let orderRecovery=null;
-async function wakeOrderRecovery(messageId=null,orderId=null){
- if(!identity||identity.role!=='admin'||publicAccess||employeeAccess||navigator.onLine===false||document.hidden)return [];
+async function wakeOrderRecovery(messageId=null,orderId=null,approvedPrintTargets=null){
+ if(!identity||identity.role!=='admin'||publicAccess||employeeAccess||navigator.onLine===false||document.hidden){
+  if(approvedPrintTargets!==null)throw Error('admin_session_required');
+  return [];
+ }
  const owner=captureProductionOwner();
  const client=await auth.getClient();
  if(!productionOwnerCurrent(owner))return [];
  if(!orderRecovery||!productionOwnerCurrent(orderRecovery.owner)){
   const worker=createRecoveryWorker({client,ownerCurrent:()=>productionOwnerCurrent(owner),
    online:()=>navigator.onLine!==false,visible:()=>!document.hidden,
-   renderOriginal:async order=>{
+   renderOriginal:async (order,templateId)=>{
     if(!productionOwnerCurrent(owner))throw Error('session_changed');
     const portrait=window.TAPHOA_ORDER_PORTRAIT;
     if(typeof portrait?.renderCanvas!=='function')throw Error('portrait_renderer_unavailable');
-    const canvas=portrait.renderCanvas(orderNoticePortraitOptions(order,String(order.status||'').toLowerCase()),1.2);
+    const options=orderNoticePortraitOptions(order,String(order.status||'').toLowerCase());
+    const canvas=portrait.renderCanvas(templateId?{...options,templateId}:options,1.2);
     try{return await new Promise((resolve,reject)=>canvas.toBlob(blob=>blob?resolve(blob):reject(Error('order_png_encode_failed')),'image/png'))}
     finally{canvas.width=1;canvas.height=1}
    }});
   orderRecovery={owner,worker};
  }
+ if(approvedPrintTargets!==null)return orderRecovery.worker.recoverApprovedPrint(approvedPrintTargets);
  return orderId!==null?orderRecovery.worker.recoverOrder(orderId):messageId===null?orderRecovery.worker.wake():orderRecovery.worker.recoverOne(messageId);
 }
 function wakeOrderRecoverySafe(){void wakeOrderRecovery().catch(error=>{
@@ -1325,7 +1330,7 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden)syncOnce()
 
 window.TAPHOA_PRODUCTION=Object.freeze({
   login,restore,openPublicLink,openEmployeeLink,logout,bootstrap,refresh,syncOnce,readSheet,debtLedger,debtCycles,orderCycles,ledgerToRows,
-  saveOrder,deliverOrder,splitPendingOrder,manualShareOrder,manualShareDebt,reverseOrder,deletePending,batchOrders,debtTransaction,repairRecentFinanceImages,recoverOrderNotice:messageId=>wakeOrderRecovery(messageId),recoverOrderNotices:orderId=>wakeOrderRecovery(null,orderId),createCustomer,stockCheckLinks,publicPinState,setPublicPin,employeeSnapshot,saveEmployeeQuantities,saveSharedQuantities,getEmployeeSnapshot,orderDetail,resolvePublicOrderLink,
+  saveOrder,deliverOrder,splitPendingOrder,manualShareOrder,manualShareDebt,reverseOrder,deletePending,batchOrders,debtTransaction,repairRecentFinanceImages,recoverOrderNotice:messageId=>wakeOrderRecovery(messageId),recoverOrderNotices:orderId=>wakeOrderRecovery(null,orderId),recoverApprovedStaffPrint:targets=>Array.isArray(targets)&&targets.length===2?wakeOrderRecovery(null,null,targets):Promise.reject(Error('two_exact_targets_required')),createCustomer,stockCheckLinks,publicPinState,setPublicPin,employeeSnapshot,saveEmployeeQuantities,saveSharedQuantities,getEmployeeSnapshot,orderDetail,resolvePublicOrderLink,
   productMediaCandidates,marketSearch,setProductMedia,setProductMediaCompare,setProductMediaOwnQc,clearProductMedia,
   customerSpecialPriceCount,customerSpecialPriceMatrix,
   backendOrderId,orderDisplayCode,
