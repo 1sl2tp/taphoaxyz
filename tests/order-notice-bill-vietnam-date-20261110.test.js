@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {spawnSync} from 'node:child_process';
 
-const source=readFileSync(new URL('../src/fixed-production-bridge.js',import.meta.url),'utf8');
+const bridge=readFileSync(new URL('../src/fixed-production-bridge.js',import.meta.url),'utf8');
+assert.match(bridge,/import \{orderNoticePortraitOptions\} from '\.\/core\/order-notice-portrait-options\.mjs'/);
+const source=readFileSync(new URL('../src/core/order-notice-portrait-options.mjs',import.meta.url),'utf8');
 const from=source.indexOf('const stamp=order.delivered_at||order.ngay||order.created_at;');
 const to=source.indexOf('\n    const mapped=',from);
 assert.ok(from>0&&to>from,'real portrait timestamp owner must be present');
