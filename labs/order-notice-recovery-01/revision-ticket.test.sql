@@ -10,7 +10,7 @@ declare
  staffroom constant uuid:='00000000-0000-4000-8000-000000000014';
  oid uuid:=gen_random_uuid(); cmds uuid[]:=array[gen_random_uuid(),gen_random_uuid(),gen_random_uuid(),gen_random_uuid()];
  mids uuid[]:=array[gen_random_uuid(),gen_random_uuid(),gen_random_uuid(),gen_random_uuid()];
- staffmid uuid:=gen_random_uuid(); ts timestamptz; t jsonb; firstt jsonb; tickets jsonb[]:=array[]::jsonb[];
+ staffmid uuid:=gen_random_uuid(); pendingcmd uuid:=gen_random_uuid(); ts timestamptz; t jsonb; firstt jsonb; tickets jsonb[]:=array[]::jsonb[];
  i integer; count_orders bigint; count_commands bigint; count_msgs bigint;
 begin
  perform set_config('fixture.uid',uid::text,true);
@@ -21,8 +21,9 @@ begin
  then raise exception 'candidate exposed';end if;
  insert into public.taphoa_orders values(oid,'pending',customer,'DT',99,now()-interval '5 minutes');
  -- A pending snapshot does not issue an automatic image ticket.
- insert into public.taphoa_command_log values(gen_random_uuid(),'save_order',
+ insert into public.taphoa_command_log values(pendingcmd,'save_order',
   jsonb_build_object('ok',true,'order',jsonb_build_object('id',oid,'customer_id',customer,'status','pending','items',jsonb_build_array(jsonb_build_object('qty',1)))),now()-interval '5 minutes');
+ if v21_private.taphoa_exact_notice_ticket(oid,pendingcmd,'customer')->>'reason' is distinct from 'snapshot_invalid' then raise exception 'pending ticket issued';end if;
  -- Transition to delivered through save_order; then three distinct edits.
  for i in 1..4 loop
   ts:=now()-make_interval(mins=>5-i);
