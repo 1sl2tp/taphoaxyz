@@ -13,6 +13,7 @@ export function createServiceTransport(client){
  return {
   list:({limit})=>call('list',{p_limit:limit}),
   claim:({message_id})=>call('claim',{p_message:message_id}),
+  status:({message_id})=>call('status',{p_message:message_id}),
   async download(p){const path=await key(p);const {data,error}=await bucket().download(path);if(error)throw error;return data},
   async upload(p,blob){const path=await key(p);const {error}=await bucket().upload(path,blob,{contentType:'image/png',upsert:false,cacheControl:'3600'});if(error)throw error},
   attach:p=>call('attach',{...params(p),p_bytes:p.size_bytes,p_width:p.width_px,p_height:p.height_px})
