@@ -33,6 +33,7 @@ jobs:
       - run: node --test labs/order-notice-recovery-01/recovery-worker.test.mjs
 
       - run: bash labs/order-notice-recovery-01/recovery.concurrent.test.sh
+      - run: psql -h localhost -U postgres -d recovery_fixture -v ON_ERROR_STOP=1 -f labs/order-notice-recovery-01/revision-ticket.test.sql
 
       - run: psql -h localhost -U postgres -d recovery_fixture -v ON_ERROR_STOP=1 -f labs/order-notice-recovery-01/service-lease.test.sql
       - run: bash labs/order-notice-recovery-01/service-lease.concurrent.test.sh
