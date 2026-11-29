@@ -77,7 +77,7 @@ returns jsonb language sql stable security invoker set search_path='' as $$
  and a.role='admin' and a.locked_at is null and a.deleted_at is null and a.auth_user_id is not null
  and l.result->>'ok'='true' and l.operation in ('save_order','deliver_order')
  and m.client_id in ('taphoa:'||j.command_id||':order','taphoa:'||j.command_id||':deliver','taphoa:'||j.command_id||':order-edit','taphoa:'||j.command_id||':staff-order')
- and (case split_part(m.client_id,':',3) when 'deliver' then l.operation='deliver_order' when 'staff-order' then true else l.operation='save_order' end)
+ and (case split_part(m.client_id,':',3) when 'deliver' then l.operation in ('deliver_order','save_order') when 'staff-order' then true else l.operation='save_order' end)
  and o.status='delivered' and o.updated_at=l.created_at
  and o.customer_account_id::text is not distinct from nullif(l.result->'order'->>'customer_id','')
  and o.display_prefix||o.display_no::text=l.result->'order'->>'displayCode'
