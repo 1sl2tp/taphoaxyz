@@ -34,6 +34,15 @@ begin
   if i=1 then firstt:=v21_private.taphoa_exact_notice_ticket(oid,cmds[i],'customer');end if;
  end loop;
  insert into public.v21_messages values(staffmid,actor,staffroom,'','taphoa:'||cmds[4]||':staff-order',ts,null);
+ -- A legacy ticket is not proof of its image's revision. Refuse to adopt or overwrite it.
+ insert into v21_private.taphoa_order_notice_image_uploads(message_id,order_id,sender_account_id,conversation_id,asset_id,storage_key,created_at)
+ values(mids[2],oid,actor,room,gen_random_uuid(),'legacy-unverified',now());
+ if v21_private.taphoa_exact_notice_ticket(oid,cmds[2],'customer')->>'reason' is distinct from 'ticket_conflict_or_expired'
+ then raise exception 'unproved legacy ticket accepted';end if;
+ if (select storage_key from v21_private.taphoa_order_notice_image_uploads where message_id=mids[2]) is distinct from 'legacy-unverified'
+ then raise exception 'legacy ticket overwritten';end if;
+ -- Fixture cleanup only; production must reconcile rather than delete.
+ delete from v21_private.taphoa_order_notice_image_uploads where message_id=mids[2];
  select count(*) into count_orders from public.taphoa_orders;
  select count(*) into count_commands from public.taphoa_command_log;
  select count(*) into count_msgs from public.v21_messages;
@@ -49,6 +58,15 @@ begin
   perform v21_private.taphoa_exact_notice_attach(oid,cmds[2],'customer',tickets[1]->>'revision',(tickets[1]->>'asset_id')::uuid,100,528,450);
   raise exception 'cross-revision attach accepted';
  exception when insufficient_privilege then null;end;
+ -- A wrong size in Storage must roll back media insertion / ACK.
+ t:=tickets[4];
+ insert into storage.objects(bucket_id,name,metadata,owner_id) values('v21-media',t->>'storage_key',jsonb_build_object('size',99,'mimetype','image/png'),uid::text);
+ begin
+  perform v21_private.taphoa_exact_notice_attach(oid,cmds[4],'customer',t->>'revision',(t->>'asset_id')::uuid,100,528,450);
+  raise exception 'incorrect storage accepted';
+ exception when raise_exception then if sqlerrm not in ('missing_storage','exact_chat_ack_unverified') then raise;end if;end;
+ if exists(select 1 from public.v21_media_assets where message_id=mids[4]) then raise exception 'invalid media committed';end if;
+ delete from storage.objects where bucket_id='v21-media' and name=t->>'storage_key';
  -- Attach newest first, oldest last; each must land on its exact envelope.
  for i in reverse 4..1 loop
   t:=tickets[i];
