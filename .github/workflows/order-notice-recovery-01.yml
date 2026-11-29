@@ -42,3 +42,4 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: node --test labs/order-notice-recovery-01/server-portrait-renderer.test.mjs
       - run: node --test labs/order-notice-recovery-01/service-runner.test.mjs
+      - run: node --test labs/order-notice-recovery-01/service-host.test.mjs
