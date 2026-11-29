@@ -6,7 +6,7 @@ import {orderNoticePortraitOptions} from '../../src/core/order-notice-portrait-o
 const templates=new Set(['print','minimal','navy','sage']);
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export function createServerRecoveryWorker({service,renderPng,active=()=>true,report=()=>{}}){
- for(const name of ['list','claim','download','upload','attach'])if(typeof service?.[name]!=='function')throw Error('service_transport_required');
+ for(const name of ['list','claim','download','upload','attach','status'])if(typeof service?.[name]!=='function')throw Error('service_transport_required');
  if(typeof renderPng!=='function')throw Error('canonical_renderer_required');
  const leases=new Map(),byKey=new Map(),renderOptions=new WeakMap();
  const verify=t=>{
@@ -39,8 +39,10 @@ export function createServerRecoveryWorker({service,renderPng,active=()=>true,re
     const t=leases.get(args.p_message_id),proof=verify(t);
     if(proof.asset_id!==args.p_asset_id)throw Error('lease_asset_mismatch');
     const ack=await service.attach({...proof,size_bytes:args.p_size_bytes,width_px:args.p_width_px,height_px:args.p_height_px});
-    // Attachment ACK is not a Zalo send ACK. Provider remains independent.
+    // Confirm the exact committed CHAT media and Storage evidence, not forwarding.
     if(ack?.lease_token!==proof.lease_token||ack?.stage!=='attached')throw Error('service_ack_unverified');
+    const status=await service.status({message_id:proof.message_id});
+    if(status?.chat_ack!=='committed'||status.message_id!==proof.message_id||status.asset_id!==proof.asset_id)throw Error('chat_ack_unverified');
     return {data:ack};
    }
    throw Error('business_rpc_forbidden');
