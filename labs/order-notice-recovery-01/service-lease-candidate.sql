@@ -181,4 +181,25 @@ create function public.taphoa_notice_service_claim(p_message uuid) returns jsonb
 create function public.taphoa_notice_service_attach(p_message uuid,p_asset uuid,p_lease uuid,p_bytes bigint,p_width integer,p_height integer) returns jsonb language sql security invoker set search_path='' as $$select v21_private.taphoa_notice_service_attach(p_message,p_asset,p_lease,p_bytes,p_width,p_height)$$;
 revoke all on function public.taphoa_notice_service_list(integer),public.taphoa_notice_service_claim(uuid),public.taphoa_notice_service_attach(uuid,uuid,uuid,bigint,integer,integer) from public,anon,authenticated,service_role;
 grant execute on function public.taphoa_notice_service_list(integer),public.taphoa_notice_service_claim(uuid),public.taphoa_notice_service_attach(uuid,uuid,uuid,bigint,integer,integer) to service_role;
+
+-- Preflight storage access: resolve key only from the active exact lease.
+create function v21_private.taphoa_notice_service_storage(p_message uuid,p_asset uuid,p_lease uuid)
+returns jsonb language plpgsql security definer set search_path='' as $$
+declare result jsonb;
+begin
+ perform v21_private.taphoa_notice_service_require();
+ select jsonb_build_object('storage_key',t.storage_key,'message_id',t.message_id,'asset_id',t.asset_id,'lease_token',j.lease_token)
+ into result from v21_private.taphoa_notice_service_jobs j
+ join v21_private.taphoa_order_notice_image_uploads t on t.message_id=j.message_id
+ where j.message_id=p_message and t.asset_id=p_asset and j.lease_token=p_lease and j.lease_until>clock_timestamp()
+ and j.attached_at is null and t.attached_at is null and v21_private.taphoa_notice_service_snapshot(j.message_id) is not null;
+ if result is null then raise exception 'stale_or_revoked_lease' using errcode='42501';end if;
+ return result;
+end $$;
+revoke all on function v21_private.taphoa_notice_service_storage(uuid,uuid,uuid) from public,anon,authenticated,service_role;
+grant execute on function v21_private.taphoa_notice_service_storage(uuid,uuid,uuid) to service_role;
+create function public.taphoa_notice_service_storage(p_message uuid,p_asset uuid,p_lease uuid)
+returns jsonb language sql security invoker set search_path='' as $$select v21_private.taphoa_notice_service_storage(p_message,p_asset,p_lease)$$;
+revoke all on function public.taphoa_notice_service_storage(uuid,uuid,uuid) from public,anon,authenticated,service_role;
+grant execute on function public.taphoa_notice_service_storage(uuid,uuid,uuid) to service_role;
 commit;
