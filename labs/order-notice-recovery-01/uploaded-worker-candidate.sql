@@ -103,3 +103,39 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION public.taphoa_uploaded_notice_claim(uuid),public.taphoa_uploaded_notice_finish(uuid,uuid,uuid,text,bigint,integer,integer) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.taphoa_uploaded_notice_claim(uuid),public.taphoa_uploaded_notice_finish(uuid,uuid,uuid,text,bigint,integer,integer) TO service_role;
+
+CREATE TABLE v21_private.taphoa_uploaded_notice_wake(
+ singleton boolean PRIMARY KEY CHECK(singleton),
+ armed_until timestamptz NOT NULL,
+ last_taken_at timestamptz
+);
+ALTER TABLE v21_private.taphoa_uploaded_notice_wake ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON v21_private.taphoa_uploaded_notice_wake FROM PUBLIC,anon,authenticated,service_role;
+CREATE FUNCTION v21_private.taphoa_uploaded_notice_arm(p_idle_probe boolean DEFAULT false)
+RETURNS boolean LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $$
+BEGIN
+ IF NOT pg_try_advisory_xact_lock(5181202) THEN RETURN false; END IF;
+ IF NOT p_idle_probe AND NOT EXISTS(
+  SELECT 1 FROM v21_private.taphoa_uploaded_notice_candidates(NULL) c
+  LEFT JOIN v21_private.taphoa_uploaded_notice_leases j USING(message_id)
+  WHERE j.message_id IS NULL OR (j.attached_at IS NULL AND j.lease_until<=clock_timestamp() AND j.attempts<8)
+ ) THEN RETURN false; END IF;
+ INSERT INTO v21_private.taphoa_uploaded_notice_wake AS w(singleton,armed_until)
+ VALUES(true,clock_timestamp()+interval '50 seconds')
+ ON CONFLICT(singleton) DO UPDATE SET armed_until=excluded.armed_until
+ WHERE w.armed_until<=clock_timestamp()
+ AND (w.last_taken_at IS NULL OR w.last_taken_at<=clock_timestamp()-interval '50 seconds');
+ RETURN FOUND;
+END $$;
+REVOKE ALL ON FUNCTION v21_private.taphoa_uploaded_notice_arm(boolean) FROM PUBLIC,anon,authenticated,service_role;
+CREATE FUNCTION public.taphoa_uploaded_notice_take_wake()
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+BEGIN
+ IF current_setting('role',true) IS DISTINCT FROM 'service_role' THEN RAISE EXCEPTION 'service_only' USING ERRCODE='42501'; END IF;
+ UPDATE v21_private.taphoa_uploaded_notice_wake SET armed_until=clock_timestamp(),last_taken_at=clock_timestamp()
+ WHERE singleton AND armed_until>clock_timestamp();
+ IF NOT FOUND THEN RETURN '[]'::jsonb; END IF;
+ RETURN v21_private.taphoa_uploaded_notice_issue();
+END $$;
+REVOKE ALL ON FUNCTION public.taphoa_uploaded_notice_take_wake() FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.taphoa_uploaded_notice_take_wake() TO service_role;

@@ -10,10 +10,17 @@ INSERT INTO v21_private.taphoa_order_notice_image_uploads SELECT id,'00000000-00
 INSERT INTO storage.objects(bucket_id,name,metadata,owner_id,version) SELECT 'v21-media',storage_key,'{"size":100,"mimetype":"image/png"}','00000000-0000-4000-8000-000000000002','v1' FROM v21_private.taphoa_order_notice_image_uploads WHERE message_id='00000000-0000-4000-8000-000000000097';
 DO $$ BEGIN
  IF has_function_privilege('authenticated','public.taphoa_uploaded_notice_claim(uuid)','execute') OR has_function_privilege('anon','public.taphoa_uploaded_notice_finish(uuid,uuid,uuid,text,bigint,integer,integer)','execute') THEN RAISE EXCEPTION 'ACL';END IF;
- IF jsonb_array_length(v21_private.taphoa_uploaded_notice_issue())<>1 OR jsonb_array_length(v21_private.taphoa_uploaded_notice_issue())<>0 THEN RAISE EXCEPTION 'issue fence';END IF;
+ IF has_function_privilege('authenticated','public.taphoa_uploaded_notice_take_wake()','execute') OR has_function_privilege('anon','public.taphoa_uploaded_notice_take_wake()','execute') OR has_function_privilege('service_role','v21_private.taphoa_uploaded_notice_arm(boolean)','execute') OR has_table_privilege('service_role','v21_private.taphoa_uploaded_notice_wake','UPDATE') THEN RAISE EXCEPTION 'wake ACL';END IF;
+ IF NOT v21_private.taphoa_uploaded_notice_arm(false) THEN RAISE EXCEPTION 'arm failed';END IF;
+ IF v21_private.taphoa_uploaded_notice_arm(false) THEN RAISE EXCEPTION 'duplicate arm';END IF;
 END $$;
-SELECT set_config('fixture.token',lease_token::text,false) FROM v21_private.taphoa_uploaded_notice_leases WHERE message_id='00000000-0000-4000-8000-000000000097';
 SET ROLE service_role;
+DO $$ DECLARE tokens jsonb; BEGIN
+ tokens:=public.taphoa_uploaded_notice_take_wake();
+ IF jsonb_array_length(tokens)<>1 THEN RAISE EXCEPTION 'wake claim';END IF;
+ PERFORM set_config('fixture.token',tokens->>0,false);
+ IF jsonb_array_length(public.taphoa_uploaded_notice_take_wake())<>0 THEN RAISE EXCEPTION 'wake replay';END IF;
+END $$;
 DO $$ DECLARE token uuid:=current_setting('fixture.token')::uuid;mid uuid:='00000000-0000-4000-8000-000000000097';aid uuid:='00000000-0000-4000-8000-000000000098';r jsonb;
 BEGIN
  r:=public.taphoa_uploaded_notice_claim(token);
@@ -29,3 +36,5 @@ RESET ROLE;
 DO $$ BEGIN IF (SELECT count(*) FROM public.v21_media_assets WHERE message_id='00000000-0000-4000-8000-000000000097')<>1 OR jsonb_array_length(v21_private.taphoa_uploaded_notice_issue())<>0 THEN RAISE EXCEPTION 'duplicate';END IF;
  RAISE NOTICE 'DG518 unattended existing-upload service ACL, claim, version, optout, attach and replay PASS';
 END $$;
+
+DO $$ BEGIN IF v21_private.taphoa_uploaded_notice_arm(false) THEN RAISE EXCEPTION 'idle wake';END IF; RAISE NOTICE 'DG518 fixed wake gate: service-only, one-shot, no idle dispatch PASS';END $$;
