@@ -15,12 +15,14 @@ export function createRecoveryWorker({client,ownerCurrent,renderOriginal,online=
  async function one(row){
   const t=await call('taphoa_order_notice_recover_prepare',{p_message_id:row.message_id});
   if(!t?.ok)return t?.reason||'review';
+  if(!ready())throw Error('interrupted');
   if(t.message_id!==row.message_id||!t.asset_id||typeof t.storage_key!=='string'||!t.storage_key.endsWith('/'+t.asset_id))throw Error('ticket_mismatch');
   const bucket=client.storage.from('v21-media');
   let blob;
   if(t.mode==='reuse_upload'){
    const res=await bucket.download(t.storage_key);if(res.error)throw res.error;blob=res.data;
-   if(blob.size!==t.size_bytes)throw Error('storage_size_mismatch');
+   if(!ready())throw Error('interrupted');
+   if(!blob||blob.size!==t.size_bytes)throw Error('storage_size_mismatch');
   }else if(t.mode==='render_original'){
    blob=await renderOriginal(t.order);
   }else throw Error('unknown_mode');

@@ -1,7 +1,7 @@
 import {serviceOwnsNotice} from './core/order-notice-command.mjs';
 import {finishOrderNoticeImage} from './core/order-notice-finish.mjs';
 import {orderNoticePortraitOptions} from './core/order-notice-portrait-options.mjs';
-import {createRecoveryWorker} from './core/delivery-recovery.mjs?v=delivery-ack-01';
+import {createRecoveryWorker} from './core/delivery-recovery.mjs?v=dg518-01';
 import {createAuthService} from './core/auth.js';
 import {createApi} from './core/api.js?v=split-pending-20261116';
 import {orderRpcPayload} from './core/business.js?v=order-image-016';
@@ -457,6 +457,7 @@ function scheduleRevisionWake(){
 }
 
 function stopSync(){
+  stopOrderRecoveryRetry();
   if(syncWakeTimer){clearTimeout(syncWakeTimer);syncWakeTimer=0;}
   const channel=syncChannel;
   syncChannel=null;
@@ -911,6 +912,7 @@ async function attachCommittedOrderNotices(result,staffCommandId){
     }
   })());
   await Promise.all(tasks);
+  if(result.image_attached===false||result.staff_image_attached===false)queueOrderRecoveryRetry();
   return result;
 }
 
@@ -1293,8 +1295,31 @@ async function clearProductMedia(productCode){
 // Existing Admin session only. Server-side message list is the durable queue.
 // Old deployments with no recovery RPC remain on legacy sends. No business replay.
 let orderRecovery=null;
+let orderRecoveryRetry=0,orderRecoveryDelay=0;
+function stopOrderRecoveryRetry(){
+ if(orderRecoveryRetry)clearTimeout(orderRecoveryRetry);
+ orderRecoveryRetry=0;orderRecoveryDelay=0;
+}
+function queueOrderRecoveryRetry(delay=60000){
+ if(!identity||identity.role!=='admin'||publicAccess||employeeAccess||document.hidden||navigator.onLine===false)return;
+ if(orderRecoveryRetry&&orderRecoveryDelay<=delay)return;
+ if(orderRecoveryRetry)clearTimeout(orderRecoveryRetry);
+ const owner=captureProductionOwner();
+ orderRecoveryDelay=delay;
+ orderRecoveryRetry=setTimeout(()=>{
+  orderRecoveryRetry=0;orderRecoveryDelay=0;
+  if(!productionOwnerCurrent(owner)||document.hidden||navigator.onLine===false)return;
+  // Two bounded recovery passes: existing upload first, then expired missing
+  // tickets. No new order mutation, persistent payload, or infinite polling.
+  void wakeOrderRecovery().catch(()=>{}).finally(()=>{
+   if(delay===60000&&productionOwnerCurrent(owner))queueOrderRecoveryRetry(21*60000);
+  });
+ },delay);
+}
 async function wakeOrderRecovery(messageId=null,orderId=null){
  if(!identity||identity.role!=='admin'||publicAccess||employeeAccess||navigator.onLine===false||document.hidden)return [];
+ // The foreground sender owns its current ticket until its flight ends.
+ if(orderImageUploadsInFlight.size){queueOrderRecoveryRetry();return [];}
  const owner=captureProductionOwner();
  const client=await auth.getClient();
  if(!productionOwnerCurrent(owner))return [];
@@ -1313,14 +1338,19 @@ async function wakeOrderRecovery(messageId=null,orderId=null){
  }
  return orderId!==null?orderRecovery.worker.recoverOrder(orderId):messageId===null?orderRecovery.worker.wake():orderRecovery.worker.recoverOne(messageId);
 }
-function wakeOrderRecoverySafe(){void wakeOrderRecovery().catch(error=>{
- if(String(error?.code||'')!=='PGRST202')console.warn('[taphoa] recovery unavailable');
-});}
+function wakeOrderRecoverySafe(){
+ void wakeOrderRecovery().catch(error=>{
+  if(String(error?.code||'')!=='PGRST202')console.warn('[taphoa] recovery unavailable');
+ });
+ // Resume may occur while the exact upload is still inside its grace window.
+ // Recheck once after that window, without rotating a live ticket.
+ queueOrderRecoveryRetry();
+}
 
 window.addEventListener('online',()=>syncOnce().catch(error=>console.warn('taphoa sync',error)));
 window.addEventListener('online',wakeOrderRecoverySafe);
 window.addEventListener('pageshow',wakeOrderRecoverySafe);
-document.addEventListener('visibilitychange',()=>{if(!document.hidden)wakeOrderRecoverySafe();});
+document.addEventListener('visibilitychange',()=>{if(document.hidden)stopOrderRecoveryRetry();else wakeOrderRecoverySafe();});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)syncOnce().catch(error=>console.warn('taphoa sync',error));});
 
 window.TAPHOA_PRODUCTION=Object.freeze({
