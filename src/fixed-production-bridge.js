@@ -888,6 +888,7 @@ async function attachCommittedOrderNotices(result,staffCommandId){
   const status=String(result?.order?.status||'').toLowerCase();
   if(result?.ok!==true||!['done','delivered'].includes(status)
      ||!result.order||publicAccess||employeeAccess)return result;
+  const noticeOwner=captureProductionOwner();
   const tasks=[];
   if(serviceOwnsNotice(result,'staff',staffCommandId))result.staff_image_pending=true;
   else if(staffCommandId){
@@ -912,7 +913,8 @@ async function attachCommittedOrderNotices(result,staffCommandId){
     }
   })());
   await Promise.all(tasks);
-  if(result.image_attached===false||result.staff_image_attached===false)queueOrderRecoveryRetry();
+  if(productionOwnerCurrent(noticeOwner)&&String(result.order.order_id||result.order.id||'').trim()
+    &&((result.image_attached===false&&result.order.customer_id)||(result.staff_image_attached===false&&staffCommandId)))queueOrderRecoveryRetry();
   return result;
 }
 
@@ -1319,7 +1321,7 @@ function queueOrderRecoveryRetry(delay=60000){
 async function wakeOrderRecovery(messageId=null,orderId=null){
  if(!identity||identity.role!=='admin'||publicAccess||employeeAccess||navigator.onLine===false||document.hidden)return [];
  // The foreground sender owns its current ticket until its flight ends.
- if(orderImageUploadsInFlight.size){queueOrderRecoveryRetry();return [];}
+ if(orderImageUploadsInFlight.size)return [];
  const owner=captureProductionOwner();
  const client=await auth.getClient();
  if(!productionOwnerCurrent(owner))return [];

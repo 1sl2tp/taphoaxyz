@@ -54,13 +54,14 @@ test('confirmed sale releases UI before slow refresh and PNG attach, without sec
 test('slow or failed staff PNG never blocks selected customer PNG',async()=>{
   let rejectStaff;
   const staff=new Promise((_,reject)=>{rejectStaff=reject;});
-  const calls=[];
+  const calls=[],retries=[];
   const ctx=vm.createContext({
     serviceOwnsNotice,
     console:{warn:()=>{}},
     employeeAccess:false,publicAccess:false,
     captureProductionOwner:()=>({uid:'A'}),
     productionOwnerCurrent:()=>true,
+    queueOrderRecoveryRetry:()=>retries.push('retry'),
     business:{saveOrder:async()=>({ok:true,staff_notice_command_id:'staff-id',
       order:{status:'delivered',order_id:'order-1',customer_id:'customer-1'}})},
     refresh:async()=>{calls.push('read');},
@@ -79,6 +80,7 @@ test('slow or failed staff PNG never blocks selected customer PNG',async()=>{
   assert.equal(result.ok,true);
   assert.equal(result.image_attached,true);
   assert.equal(result.staff_image_attached,false);
+  assert.deepEqual(retries,['retry'],'only original notice recovery, no second order write');
 });
 
 test('pending create/edit remains silent even when customer and staff IDs exist',async()=>{
