@@ -18,4 +18,4 @@ for(const [weight,label] of [[600,'600SemiBold'],[700,'700Bold'],[800,'800ExtraB
  const path='@expo-google-fonts/be-vietnam-pro/'+label+'/BeVietnamPro_'+label+'.ttf';
  await copyFile(require.resolve(path),new URL('font-'+weight+'.ttf',out));
 }
-await writeFile(new URL('deno.json',out),JSON.stringify({nodeModulesDir:'auto'},null,2));
+await writeFile(new URL('deno.json',out),JSON.stringify({},null,2));
