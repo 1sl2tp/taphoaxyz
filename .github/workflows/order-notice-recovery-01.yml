@@ -69,4 +69,5 @@ jobs:
       - uses: actions/checkout@v4
       - run: psql -h localhost -U postgres -d recovery_fixture -v ON_ERROR_STOP=1 -f labs/order-notice-recovery-01/recovery.test.sql
       - run: psql -h localhost -U postgres -d recovery_fixture -v ON_ERROR_STOP=1 -f labs/order-notice-recovery-01/uploaded-worker.test.sql
-      - run: node --test tests/dg518-uploaded-worker.test.js
+      - run: psql -h localhost -U postgres -d recovery_fixture -v ON_ERROR_STOP=1 -f labs/order-notice-recovery-01/uploaded-worker-e7.test.sql
+      - run: node --test tests/dg518-uploaded-worker.test.js tests/order-notice-e7.test.js
