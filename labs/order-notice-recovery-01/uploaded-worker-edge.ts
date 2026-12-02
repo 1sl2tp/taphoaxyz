@@ -9,7 +9,23 @@ async function rpc(name,args){
  const r=await fetch(base+'/rest/v1/rpc/'+name,{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify(args),redirect:'error',signal:AbortSignal.timeout(8000)});
  if(!r.ok)throw Error('rpc_failed');return await r.json();
 }
+// Lazy render initialization leaves the existing uploaded-only path unchanged.
+let renderer;
 const api={
+ async render(order,templateId){
+  if(!renderer){
+   const {createEdgeRenderer}=await import('./uploaded-worker-e7-edge-renderer.ts');
+   renderer=createEdgeRenderer(async()=>({wasm:await Deno.readFile(new URL('./renderer.wasm',import.meta.url)),fonts:Object.fromEntries(await Promise.all([600,700,800].map(async w=>[w,await Deno.readFile(new URL('./font-'+w+'.ttf',import.meta.url))])))}));
+  }
+  return await renderer(order,templateId);
+ },
+ prepareRender:args=>rpc('taphoa_uploaded_notice_render_prepare',args),
+ sealRender:args=>rpc('taphoa_uploaded_notice_render_seal',args),
+ async upload(path,bytes,opts){
+  if(opts?.upsert!==false||opts?.contentType!=='image/png')throw Error('upload_options');
+  const r=await fetch(base+'/storage/v1/object/v21-media/'+path,{method:'POST',headers:{...headers,'Content-Type':'image/png','x-upsert':'false'},body:bytes,redirect:'error',signal:AbortSignal.timeout(8000)});
+  if(!r.ok)throw Error('storage_upload_unverified');
+ },
  claim:p_token=>rpc('taphoa_uploaded_notice_claim',{p_token}),
  finish:args=>rpc('taphoa_uploaded_notice_finish',args),
  async download(path,size){
