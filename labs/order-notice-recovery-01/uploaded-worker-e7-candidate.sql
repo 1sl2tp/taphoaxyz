@@ -11,9 +11,10 @@ ALTER TABLE v21_private.taphoa_uploaded_notice_leases
    (render_owned AND render_sha256 ~ '^[0-9a-f]{64}$' AND render_bytes BETWEEN 24 AND 15728640 AND render_sha256 IS NOT NULL AND render_bytes IS NOT NULL)
  );
 CREATE TABLE v21_private.taphoa_uploaded_notice_render_control(
- singleton boolean PRIMARY KEY CHECK(singleton), enabled boolean NOT NULL DEFAULT false
+ singleton boolean PRIMARY KEY CHECK(singleton), enabled boolean NOT NULL DEFAULT false,
+ command_scope uuid
 );
-INSERT INTO v21_private.taphoa_uploaded_notice_render_control VALUES(true,false);
+INSERT INTO v21_private.taphoa_uploaded_notice_render_control(singleton,enabled) VALUES(true,false);
 ALTER TABLE v21_private.taphoa_uploaded_notice_render_control ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON v21_private.taphoa_uploaded_notice_render_control FROM PUBLIC,anon,authenticated,service_role;
 
@@ -31,7 +32,7 @@ LANGUAGE sql STABLE SECURITY INVOKER SET search_path='' AS $$
  LEFT JOIN v21_private.taphoa_order_notice_image_uploads t ON t.message_id=m.id
  LEFT JOIN v21_private.taphoa_uploaded_notice_leases j ON j.message_id=m.id
  WHERE (p_message IS NULL OR m.id=p_message)
- AND (coalesce(j.render_owned,false) OR EXISTS(SELECT 1 FROM v21_private.taphoa_uploaded_notice_render_control WHERE singleton AND enabled))
+ AND (coalesce(j.render_owned,false) OR EXISTS(SELECT 1 FROM v21_private.taphoa_uploaded_notice_render_control WHERE singleton AND enabled AND (command_scope IS NULL OR command_scope=l.command_id)))
  AND m.created_at BETWEEN now()-interval '24 hours' AND now()-interval '20 minutes'
  AND m.deleted_at IS NULL AND m.body=''
  AND m.client_id ~ '^taphoa:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}:(order|deliver|order-edit|staff-order)$'
