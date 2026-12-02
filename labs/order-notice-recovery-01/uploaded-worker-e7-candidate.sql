@@ -81,7 +81,7 @@ LANGUAGE sql STABLE SECURITY INVOKER SET search_path='' AS $$
  JOIN storage.objects o ON o.bucket_id='v21-media' AND o.name=t.storage_key AND ((NOT coalesce(j.render_owned,false) AND o.owner_id=a.auth_user_id::text) OR (j.render_owned AND j.asset_id=t.asset_id AND o.owner_id IS NULL AND j.render_sha256 IS NOT NULL AND j.render_bytes=coalesce((o.metadata->>'size')::bigint,(o.metadata->>'contentLength')::bigint,0))) AND o.archived_at IS NULL AND NOT o.is_delete_marker
  WHERE (p_message IS NULL OR t.message_id=p_message)
  AND m.created_at BETWEEN now()-interval '24 hours' AND now()-interval '60 seconds'
- AND t.created_at<now()-interval '60 seconds'
+ AND (t.created_at<now()-interval '60 seconds' OR (j.render_owned AND j.asset_id=t.asset_id))
  AND m.deleted_at IS NULL AND m.body='' AND t.attached_at IS NULL
  AND m.client_id ~ '^taphoa:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}:(order|deliver|order-edit|staff-order)$'
  AND CASE split_part(m.client_id,':',3) WHEN 'staff-order' THEN l.operation IN ('save_order','deliver_order') WHEN 'deliver' THEN l.operation IN ('save_order','deliver_order') ELSE l.operation='save_order' END
@@ -97,7 +97,7 @@ $$;
 
 CREATE OR REPLACE FUNCTION v21_private.taphoa_uploaded_notice_issue()
 RETURNS jsonb LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $$
-DECLARE r record; c record; t v21_private.taphoa_order_notice_image_uploads; token uuid; asset uuid; key text; out_tokens jsonb:='[]';
+DECLARE r record; v_candidate record; t v21_private.taphoa_order_notice_image_uploads; token uuid; asset uuid; key text; out_tokens jsonb:='[]';
 BEGIN
  IF NOT pg_try_advisory_xact_lock(5181201) THEN RETURN out_tokens; END IF;
  -- Keep existing uploaded recovery first. Preserve the durable render proof on retry.
@@ -122,26 +122,26 @@ BEGIN
    PERFORM 1 FROM public.v21_messages WHERE id=r.message_id FOR UPDATE NOWAIT;
    IF NOT FOUND THEN CONTINUE; END IF;
    SELECT * INTO t FROM v21_private.taphoa_order_notice_image_uploads WHERE message_id=r.message_id FOR UPDATE NOWAIT;
-   SELECT * INTO c FROM v21_private.taphoa_render_notice_candidates(r.message_id);
+   SELECT * INTO v_candidate FROM v21_private.taphoa_render_notice_candidates(r.message_id);
    IF NOT FOUND THEN CONTINUE; END IF;
-   PERFORM 1 FROM public.taphoa_orders WHERE id=c.order_id FOR SHARE NOWAIT;
-   SELECT * INTO c FROM v21_private.taphoa_render_notice_candidates(r.message_id);
+   PERFORM 1 FROM public.taphoa_orders WHERE id=v_candidate.order_id FOR SHARE NOWAIT;
+   SELECT * INTO v_candidate FROM v21_private.taphoa_render_notice_candidates(r.message_id);
    IF NOT FOUND THEN CONTINUE; END IF;
    token:=gen_random_uuid();asset:=gen_random_uuid();
-   key:=c.sender_account_id::text||'/'||c.conversation_id::text||'/'||asset::text;
+   key:=v_candidate.sender_account_id::text||'/'||v_candidate.conversation_id::text||'/'||asset::text;
    INSERT INTO v21_private.taphoa_uploaded_notice_leases AS j(message_id,asset_id,object_version,lease_token,lease_until,attempts,render_owned)
-    VALUES(c.message_id,asset,'render-pending',token,clock_timestamp()+interval '5 minutes',1,true)
+    VALUES(v_candidate.message_id,asset,'render-pending',token,clock_timestamp()+interval '5 minutes',1,true)
     ON CONFLICT(message_id) DO UPDATE SET asset_id=excluded.asset_id,object_version=excluded.object_version,
      lease_token=excluded.lease_token,lease_until=excluded.lease_until,attempts=j.attempts+1,consumed=false,
      render_owned=true,render_sha256=NULL,render_bytes=NULL
     WHERE j.attached_at IS NULL AND j.lease_until<=clock_timestamp() AND j.attempts<8;
    IF NOT FOUND THEN CONTINUE; END IF;
-   IF c.ticket_asset IS NULL THEN
+   IF v_candidate.ticket_asset IS NULL THEN
     INSERT INTO v21_private.taphoa_order_notice_image_uploads(message_id,order_id,sender_account_id,conversation_id,asset_id,storage_key,created_at)
-    VALUES(c.message_id,c.order_id,c.sender_account_id,c.conversation_id,asset,key,clock_timestamp()) ON CONFLICT(message_id) DO NOTHING;
+    VALUES(v_candidate.message_id,v_candidate.order_id,v_candidate.sender_account_id,v_candidate.conversation_id,asset,key,clock_timestamp()) ON CONFLICT(message_id) DO NOTHING;
    ELSE
     UPDATE v21_private.taphoa_order_notice_image_uploads SET asset_id=asset,storage_key=key,created_at=clock_timestamp()
-     WHERE message_id=c.message_id AND asset_id=c.ticket_asset AND attached_at IS NULL;
+     WHERE message_id=v_candidate.message_id AND asset_id=v_candidate.ticket_asset AND attached_at IS NULL;
    END IF;
    IF NOT FOUND THEN RAISE EXCEPTION 'ticket_race' USING ERRCODE='40001'; END IF;
    out_tokens:=out_tokens||jsonb_build_array(token);
