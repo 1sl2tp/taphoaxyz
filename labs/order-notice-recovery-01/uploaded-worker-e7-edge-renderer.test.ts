@@ -1,8 +1,21 @@
 // Run inside assembled local Edge bundle with Deno, no network or customer data.
 import {createEdgeRenderer} from './uploaded-worker-e7-edge-renderer.ts';
 import {verifyUploadedPng} from './worker.mjs';
+import {loadPinnedAssets} from './uploaded-worker-e7-assets.mjs';
 const assert=(ok,message)=>{if(!ok)throw Error(message)};
-const render=createEdgeRenderer(async()=>({wasm:await Deno.readFile(new URL('./renderer.wasm',import.meta.url)),fonts:Object.fromEntries(await Promise.all([600,700,800].map(async w=>[w,await Deno.readFile(new URL('./font-'+w+'.ttf',import.meta.url))])))}));
+const local=name=>Deno.readFile(new URL('./'+name,import.meta.url));
+let remoteCalls=0;
+const localAssets=await loadPinnedAssets({readLocal:local,fetchAsset:async()=>{throw Error('unexpected network')}});
+const mockFetch=async(url,opts)=>{
+ remoteCalls++;assert(opts.credentials==='omit'&&opts.redirect==='error'&&!opts.headers,'asset request privacy');
+ const name=url.endsWith('.wasm')?'renderer.wasm':'font-'+(/BeVietnamPro_(600|700|800)/.exec(url)?.[1])+'.ttf';
+ return new Response(await local(name));
+};
+await loadPinnedAssets({readLocal:async()=>{throw Error('not bundled')},fetchAsset:mockFetch,allowBootstrap:true});
+assert(remoteCalls===4,'bootstrap count');
+try{await loadPinnedAssets({readLocal:async()=>new Uint8Array([1,2,3]),fetchAsset:mockFetch,allowBootstrap:true});throw Error('bad hash accepted');}catch(e){assert(e.message==='asset_digest_invalid','hash guard');}
+assert(remoteCalls===4,'corrupt local must not fallback');
+const render=createEdgeRenderer(async()=>localAssets);
 const sample=n=>({id:'00000000-0000-4000-8000-000000000501',status:'done',displayCode:'DG900',tenKH:'Khách mẫu Nguyễn Quyên',delivered_at:'2026-11-29T00:00:00Z',items:Array.from({length:n},(_,i)=>({qty:2,unit_price:125,product_name:'Hàng mẫu tiếng Việt '+(i+1)})),tongSL:2*n,tongTien:250*n});
 let previous=0;
 for(const n of [1,2,20,130]){
