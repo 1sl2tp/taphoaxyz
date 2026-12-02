@@ -10,6 +10,7 @@ for(const [src,dest] of [
  ['uploaded-worker-edge.ts','index.ts'],['uploaded-worker.mjs','worker.mjs'],
  ['uploaded-worker-e7-edge-renderer.ts','uploaded-worker-e7-edge-renderer.ts'],
  ['uploaded-worker-e7-svg.mjs','uploaded-worker-e7-svg.mjs'],
+ ['uploaded-worker-e7-edge-renderer.test.ts','renderer.test.ts'],
  ['../../src/core/order-notice-portrait-options.mjs','order-notice-portrait-options.mjs']
 ])await copyFile(new URL(src,import.meta.url),new URL(dest,out));
 await copyFile(require.resolve('@resvg/resvg-wasm/index_bg.wasm'),new URL('renderer.wasm',out));
