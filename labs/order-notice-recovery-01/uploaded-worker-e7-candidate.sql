@@ -12,7 +12,10 @@ ALTER TABLE v21_private.taphoa_uploaded_notice_leases
  );
 CREATE TABLE v21_private.taphoa_uploaded_notice_render_control(
  singleton boolean PRIMARY KEY CHECK(singleton), enabled boolean NOT NULL DEFAULT false,
- command_scope uuid
+ command_scope uuid,
+ probe_requested_until timestamptz,
+ probe_claimed_at timestamptz,
+ probe_result jsonb
 );
 INSERT INTO v21_private.taphoa_uploaded_notice_render_control(singleton,enabled) VALUES(true,false);
 ALTER TABLE v21_private.taphoa_uploaded_notice_render_control ENABLE ROW LEVEL SECURITY;
@@ -216,6 +219,31 @@ END $$;
 REVOKE ALL ON FUNCTION public.taphoa_uploaded_notice_render_prepare(uuid,uuid,uuid,text,bigint),public.taphoa_uploaded_notice_render_seal(uuid,uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.taphoa_uploaded_notice_render_prepare(uuid,uuid,uuid,text,bigint),public.taphoa_uploaded_notice_render_seal(uuid,uuid,uuid) TO service_role;
 
+
+-- One-shot synthetic renderer preflight. No business snapshot, Storage write,
+-- message or attachment. Only the DB operator can arm it, and only the service
+-- role can consume/record it. No arbitrary input from the public wake endpoint.
+CREATE FUNCTION public.taphoa_uploaded_notice_render_probe_take()
+RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $
+BEGIN
+ IF current_setting('role',true) IS DISTINCT FROM 'service_role' THEN RAISE EXCEPTION 'service_only' USING ERRCODE='42501';END IF;
+ UPDATE v21_private.taphoa_uploaded_notice_render_control SET probe_claimed_at=clock_timestamp(),probe_requested_until=NULL,probe_result=NULL
+ WHERE singleton AND probe_requested_until>clock_timestamp();
+ RETURN FOUND;
+END $;
+CREATE FUNCTION public.taphoa_uploaded_notice_render_probe_finish(p_ok boolean,p_bytes bigint,p_width integer,p_height integer,p_elapsed_ms integer)
+RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $
+BEGIN
+ IF current_setting('role',true) IS DISTINCT FROM 'service_role' THEN RAISE EXCEPTION 'service_only' USING ERRCODE='42501';END IF;
+ IF p_ok IS NULL OR p_elapsed_ms IS NULL OR p_elapsed_ms NOT BETWEEN 0 AND 120000
+ OR (p_ok AND (p_bytes IS NULL OR p_bytes NOT BETWEEN 24 AND 15728640 OR p_width IS DISTINCT FROM 528 OR p_height IS NULL OR p_height NOT BETWEEN 1 AND 19500)) THEN RAISE EXCEPTION 'probe_invalid';END IF;
+ UPDATE v21_private.taphoa_uploaded_notice_render_control SET probe_result=jsonb_build_object('ok',p_ok,'bytes',p_bytes,'width',p_width,'height',p_height,'elapsed_ms',p_elapsed_ms,'finished_at',clock_timestamp())
+ WHERE singleton AND probe_claimed_at>clock_timestamp()-interval '3 minutes' AND probe_result IS NULL;
+ RETURN FOUND;
+END $;
+REVOKE ALL ON FUNCTION public.taphoa_uploaded_notice_render_probe_take(),public.taphoa_uploaded_notice_render_probe_finish(boolean,bigint,integer,integer,integer) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.taphoa_uploaded_notice_render_probe_take(),public.taphoa_uploaded_notice_render_probe_finish(boolean,bigint,integer,integer,integer) TO service_role;
+
 -- Keep the existing fixed wake and original finish unchanged. No extra scheduler.
 CREATE OR REPLACE FUNCTION v21_private.taphoa_uploaded_notice_arm(p_idle_probe boolean DEFAULT false)
 RETURNS boolean LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $$
@@ -228,7 +256,7 @@ BEGIN
  ) AND NOT EXISTS(
   SELECT 1 FROM v21_private.taphoa_render_notice_candidates(NULL) c LEFT JOIN v21_private.taphoa_uploaded_notice_leases j USING(message_id)
   WHERE j.message_id IS NULL OR (j.attached_at IS NULL AND j.lease_until<=clock_timestamp() AND j.attempts<8)
- ) THEN RETURN false; END IF;
+ ) AND NOT EXISTS(SELECT 1 FROM v21_private.taphoa_uploaded_notice_render_control WHERE singleton AND probe_requested_until>clock_timestamp()) THEN RETURN false; END IF;
  INSERT INTO v21_private.taphoa_uploaded_notice_wake AS w(singleton,armed_until)
  VALUES(true,clock_timestamp()+interval '50 seconds')
  ON CONFLICT(singleton) DO UPDATE SET armed_until=excluded.armed_until
