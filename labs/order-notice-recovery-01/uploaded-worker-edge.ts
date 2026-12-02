@@ -1,7 +1,7 @@
 // Candidate Edge host; cron sends a fixed wake signal only. Service-only DB
 // RPC consumes the armed gate and returns exact leases. No work tokens in pg_net,
 // public request or response, and no user JWT impersonation.
-import {runUploadedRecovery} from './worker.mjs';
+import {runUploadedRecovery,verifyUploadedPng} from './worker.mjs';
 const base=Deno.env.get('SUPABASE_URL');
 const key=Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
 const headers={apikey:key,Authorization:'Bearer '+key};
@@ -49,6 +49,19 @@ Deno.serve(async req=>{
   const tokens=await rpc('taphoa_uploaded_notice_take_wake',{});
   if(!Array.isArray(tokens))throw Error('invalid_wake_ack');
   const result=tokens.length?await runUploadedRecovery(tokens,api):{attached:0,skipped:0,review:0};
+  // Only a short-lived private DB flag enables this synthetic probe. The
+  // endpoint never accepts caller data, and no media/storage write is made.
+  if(!tokens.length){
+   let probe=false;try{probe=await rpc('taphoa_uploaded_notice_render_probe_take',{});}catch{/* pre-migration compatibility */}
+   if(probe===true){
+    const start=performance.now();let png=null;
+    try{
+     const b=await api.render({id:'00000000-0000-4000-8000-000000000001',status:'done',displayCode:'DG900',tenKH:'Khách mẫu',delivered_at:'2026-11-29T00:00:00Z',items:[{qty:2,unit_price:125,product_name:'Hàng mẫu A'},{qty:3,unit_price:110,product_name:'Hàng mẫu B'}],tongSL:5,tongTien:580},'print');
+     png=verifyUploadedPng(b,b.length);
+    }catch{/* only record bounded synthetic failure */}
+    await rpc('taphoa_uploaded_notice_render_probe_finish',{p_ok:!!png,p_bytes:png?.size??null,p_width:png?.width??null,p_height:png?.height??null,p_elapsed_ms:Math.round(performance.now()-start)});
+   }
+  }
   return Response.json(result,{headers:{'Cache-Control':'no-store'}});
  }catch{return new Response(null,{status:400});}
 });
