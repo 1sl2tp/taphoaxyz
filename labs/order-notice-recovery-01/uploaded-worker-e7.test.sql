@@ -113,3 +113,25 @@ DO $$ BEGIN
  THEN RAISE EXCEPTION 'duplicate/replay/idle wake';END IF;
  RAISE NOTICE 'E7 SQL: default off, exact revision, recipient optout, active ticket, exclusive lease, missing ticket, old asset fence, durable proof, lost upload ACK, independent original CHAT attach and replay PASS';
 END $$;
+
+-- A one-shot synthetic probe must not arm or render any real order.
+UPDATE v21_private.taphoa_uploaded_notice_render_control SET enabled=false,probe_requested_until=now()+interval '1 minute',probe_claimed_at=NULL,probe_result=NULL;
+UPDATE v21_private.taphoa_uploaded_notice_wake SET armed_until=now()-interval '1 minute',last_taken_at=now()-interval '1 minute';
+DO $probe$ BEGIN
+ IF has_function_privilege('anon','public.taphoa_uploaded_notice_render_probe_take()','execute')
+ OR has_function_privilege('authenticated','public.taphoa_uploaded_notice_render_probe_finish(boolean,bigint,integer,integer,integer)','execute')
+ OR NOT v21_private.taphoa_uploaded_notice_arm(false) THEN RAISE EXCEPTION 'probe wake/ACL';END IF;
+END $probe$;
+SET ROLE service_role;
+DO $probe$ BEGIN
+ IF jsonb_array_length(public.taphoa_uploaded_notice_take_wake())<>0 OR NOT public.taphoa_uploaded_notice_render_probe_take()
+ OR public.taphoa_uploaded_notice_render_probe_take() THEN RAISE EXCEPTION 'probe replay or business wake';END IF;
+ IF NOT public.taphoa_uploaded_notice_render_probe_finish(true,100,528,450,20)
+ OR public.taphoa_uploaded_notice_render_probe_finish(true,100,528,450,20) THEN RAISE EXCEPTION 'probe ACK replay';END IF;
+END $probe$;
+RESET ROLE;
+DO $probe$ BEGIN
+ IF (SELECT probe_result->>'ok' FROM v21_private.taphoa_uploaded_notice_render_control WHERE singleton) IS DISTINCT FROM 'true'
+ OR v21_private.taphoa_uploaded_notice_arm(false) THEN RAISE EXCEPTION 'probe result or idle wake';END IF;
+ RAISE NOTICE 'E7b synthetic preflight service ACL, one-shot wake, ACK and no business work PASS';
+END $probe$;
