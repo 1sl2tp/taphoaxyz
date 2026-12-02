@@ -19,7 +19,7 @@ DO $$ BEGIN
  THEN RAISE EXCEPTION 'E7 ACL';END IF;
 END $$;
 UPDATE v21_private.taphoa_uploaded_notice_render_control SET enabled=true,command_scope='00000000-0000-4000-8000-000000000999';
-DO $ BEGIN IF EXISTS(SELECT 1 FROM v21_private.taphoa_render_notice_candidates(NULL)) THEN RAISE EXCEPTION 'wrong command scope runnable';END IF;END $;
+DO $scope$ BEGIN IF EXISTS(SELECT 1 FROM v21_private.taphoa_render_notice_candidates(NULL)) THEN RAISE EXCEPTION 'wrong command scope runnable';END IF;END $scope$;
 UPDATE v21_private.taphoa_uploaded_notice_render_control SET command_scope='00000000-0000-4000-8000-000000000106';
 DO $$ BEGIN
  IF (SELECT count(*) FROM v21_private.taphoa_render_notice_candidates(NULL))<>1
