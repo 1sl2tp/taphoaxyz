@@ -14,8 +14,8 @@ let renderer;
 const api={
  async render(order,templateId){
   if(!renderer){
-   const {createEdgeRenderer}=await import('./uploaded-worker-e7-edge-renderer.ts');
-   renderer=createEdgeRenderer(async()=>({wasm:await Deno.readFile(new URL('./renderer.wasm',import.meta.url)),fonts:Object.fromEntries(await Promise.all([600,700,800].map(async w=>[w,await Deno.readFile(new URL('./font-'+w+'.ttf',import.meta.url))])))}));
+   const [{createEdgeRenderer},{loadPinnedAssets}]=await Promise.all([import('./uploaded-worker-e7-edge-renderer.ts'),import('./uploaded-worker-e7-assets.mjs')]);
+   renderer=createEdgeRenderer(()=>loadPinnedAssets({readLocal:name=>Deno.readFile(new URL('./'+name,import.meta.url)),allowBootstrap:true}));
   }
   return await renderer(order,templateId);
  },
