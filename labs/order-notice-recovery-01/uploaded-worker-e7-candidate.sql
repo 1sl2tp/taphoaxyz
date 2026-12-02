@@ -224,15 +224,15 @@ GRANT EXECUTE ON FUNCTION public.taphoa_uploaded_notice_render_prepare(uuid,uuid
 -- message or attachment. Only the DB operator can arm it, and only the service
 -- role can consume/record it. No arbitrary input from the public wake endpoint.
 CREATE FUNCTION public.taphoa_uploaded_notice_render_probe_take()
-RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $
+RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $probe$
 BEGIN
  IF current_setting('role',true) IS DISTINCT FROM 'service_role' THEN RAISE EXCEPTION 'service_only' USING ERRCODE='42501';END IF;
  UPDATE v21_private.taphoa_uploaded_notice_render_control SET probe_claimed_at=clock_timestamp(),probe_requested_until=NULL,probe_result=NULL
  WHERE singleton AND probe_requested_until>clock_timestamp();
  RETURN FOUND;
-END $;
+END $probe$;
 CREATE FUNCTION public.taphoa_uploaded_notice_render_probe_finish(p_ok boolean,p_bytes bigint,p_width integer,p_height integer,p_elapsed_ms integer)
-RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $
+RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $probe$
 BEGIN
  IF current_setting('role',true) IS DISTINCT FROM 'service_role' THEN RAISE EXCEPTION 'service_only' USING ERRCODE='42501';END IF;
  IF p_ok IS NULL OR p_elapsed_ms IS NULL OR p_elapsed_ms NOT BETWEEN 0 AND 120000
@@ -240,7 +240,7 @@ BEGIN
  UPDATE v21_private.taphoa_uploaded_notice_render_control SET probe_result=jsonb_build_object('ok',p_ok,'bytes',p_bytes,'width',p_width,'height',p_height,'elapsed_ms',p_elapsed_ms,'finished_at',clock_timestamp())
  WHERE singleton AND probe_claimed_at>clock_timestamp()-interval '3 minutes' AND probe_result IS NULL;
  RETURN FOUND;
-END $;
+END $probe$;
 REVOKE ALL ON FUNCTION public.taphoa_uploaded_notice_render_probe_take(),public.taphoa_uploaded_notice_render_probe_finish(boolean,bigint,integer,integer,integer) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.taphoa_uploaded_notice_render_probe_take(),public.taphoa_uploaded_notice_render_probe_finish(boolean,bigint,integer,integer,integer) TO service_role;
 
