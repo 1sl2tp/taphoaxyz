@@ -18,7 +18,9 @@ DO $$ BEGIN
  OR has_table_privilege('service_role','v21_private.taphoa_uploaded_notice_render_control','UPDATE')
  THEN RAISE EXCEPTION 'E7 ACL';END IF;
 END $$;
-UPDATE v21_private.taphoa_uploaded_notice_render_control SET enabled=true;
+UPDATE v21_private.taphoa_uploaded_notice_render_control SET enabled=true,command_scope='00000000-0000-4000-8000-000000000999';
+DO $ BEGIN IF EXISTS(SELECT 1 FROM v21_private.taphoa_render_notice_candidates(NULL)) THEN RAISE EXCEPTION 'wrong command scope runnable';END IF;END $;
+UPDATE v21_private.taphoa_uploaded_notice_render_control SET command_scope='00000000-0000-4000-8000-000000000106';
 DO $$ BEGIN
  IF (SELECT count(*) FROM v21_private.taphoa_render_notice_candidates(NULL))<>1
  OR EXISTS(SELECT 1 FROM v21_private.taphoa_render_notice_candidates('00000000-0000-4000-8000-000000000107'))
